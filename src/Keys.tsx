@@ -11,7 +11,7 @@ const AGENTS: [string, string][] = [
   ['codex', 'Codex'],
   ['cursor', 'Cursor'],
   ['claude-desktop', 'Claude 桌面版'],
-  ['gemini', 'Gemini CLI'],
+  ['antigravity', 'Antigravity CLI（agy）'],
   ['other', '其他'],
 ]
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
