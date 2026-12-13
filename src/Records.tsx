@@ -6,7 +6,7 @@ import type { ContentKey } from './crypto'
 const KINDS: Record<string, [string, string]> = {
   decision: ['决策', '#2F5FD0'],
   finding: ['发现', '#0F8A6A'],
-  change: ['上线', '#7A5BD0'],
+  change: ['', '#7A5BD0'],
   todo: ['待办', '#C07A12'],
   lesson: ['教训', '#C23B4A'],
 }
@@ -195,7 +195,7 @@ function Card({ r, onVote, onErase }: { r: Row; onVote: (r: Row, d: 'up' | 'down
   return (
     <article className="card" style={{ borderLeftColor: closed ? '#9A9A9A' : color }}>
       <div className="meta">
-        <b style={{ color: closed ? '#9A9A9A' : color, textDecoration: r.status === 'dropped' ? 'line-through' : undefined }}>{tag}</b>
+        {tag && <b style={{ color: closed ? '#9A9A9A' : color, textDecoration: r.status === 'dropped' ? 'line-through' : undefined }}>{tag}</b>}
         <span>#{r.id}</span>
         <span>{new Date(r.ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
         <span>{r.topic}</span>
