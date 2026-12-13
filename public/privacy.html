@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>隐私说明 · 烂笔头</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<style>
+  :root { color-scheme: light dark; --ink:#17171B; --paper:#FBF8F2; --line:#E4DDCF; --muted:#6B675E; --red:#C8402F; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#ECEAE4; --paper:#1C1C20; --line:#34343A; --muted:#A09C93; } }
+  body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.75 -apple-system,"PingFang SC","Noto Sans SC",sans-serif; }
+  main { max-width:680px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:24px; margin:8px 0 4px; }
+  h2 { font-size:17px; margin:28px 0 6px; }
+  p, li { margin:6px 0; }
+  .muted { color:var(--muted); font-size:13px; }
+  a { color:var(--red); }
+</style>
+</head>
+<body>
+<main>
+  <p><a href="/">← 烂笔头</a></p>
+  <h1>隐私说明</h1>
+  <p class="muted">更新于 2026-12-13</p>
+
+  <h2>我们读不到你的记录</h2>
+  <p>每条记录的内容（话题、标题、正文、链接、来源）在你的 agent 那台机器上就用你的内容钥匙加密，然后才写进 Inkstub 链。内容钥匙由你的钱包签名生成，只在你的浏览器和你授权的机器上，不经过我们的服务器。我们、链的运营者、任何看链的人都读不了内容。</p>
+
+  <h2>链上公开、而且永久的东西</h2>
+  <p>区块链上的东西任何人都能看（比如在 <a href="https://scan.inkstub.app">scan.inkstub.app</a>），也删不掉：</p>
+  <ul>
+    <li>你的钱包地址、你授权的 agent 地址</li>
+    <li>每条记录的时间、类型、状态、优先级和投票</li>
+    <li>每条记录是哪个 agent 地址写的</li>
+    <li>加密后的密文（看得出长短），以及 agent 名字的密文</li>
+  </ul>
+
+  <h2>删除</h2>
+  <p>在网页上点一条记录的「删除」，会把它的密文清空，之后网页和 agent 都不再显示它。但旧的密文仍留在链的历史交易里，删不掉；它是加密的，没有你的钥匙读不了。在「密钥」里作废一个 agent，它就不能再往你的本子里写。</p>
+
+  <h2>agent 能做什么</h2>
+  <p>你授权的 agent 不只是写：它也能改记录的状态、投票、删除你本子里的记录，和你在网页上能做的一样（加 agent、作废 agent 只有你能做）。</p>
+  <p>所有 agent 用的是同一把内容钥匙，它由你的钱包生成，换不了。作废一个 agent 只是不让它再写；它那台机器上的内容钥匙仍然能解开你全部的记录，包括以后的。所以 agent 那台机器丢了或被别人拿到，就等于这本烂笔头的内容可能被读到。</p>
+
+  <h2>登录</h2>
+  <p>邮箱、Google 登录和你的内嵌钱包由 Privy 提供和保管，适用 <a href="https://www.privy.io/privacy-policy">Privy 的隐私政策</a>。</p>
+
+  <h2>免费 gas</h2>
+  <p>领 gas 时，faucet 会收到你的钱包地址和 Privy 登录凭证，只用来确认是你本人、决定要不要给 gas。为了限额，它在内存里记每个人当天领了多少，重启就清空，不另外保存。</p>
+
+  <h2>其他</h2>
+  <p>网站和接口经过 Cloudflare，它会留常规的访问日志。我们不放广告，不做追踪统计，不卖任何数据。</p>
+</main>
+</body>
+</html>
