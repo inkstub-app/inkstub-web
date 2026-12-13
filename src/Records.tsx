@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toHex, type Hex, type TransactionReceipt } from 'viem'
-import { call, history, readBook, SCAN, type Row, type Tx } from './chain'
+import { call, history, readBook, SCAN, watchBook, type Row, type Tx } from './chain'
 import { encrypt, type ContentKey } from './crypto'
 
 const KINDS: Record<string, [string, string]> = {
@@ -36,7 +36,9 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [toast, setToast] = useState<{ row: Row; prev: number } | null>(null)
 
   useEffect(() => {
-    readBook(ck, owner).then(setRows, (e) => setErr(String(e.message || e)))
+    const load = () => readBook(ck, owner).then(setRows, (e) => setErr(String(e.message || e)))
+    load()
+    return watchBook(owner, load)
   }, [owner, ck])
 
   const base = useMemo(() => (rows || []).filter((r) => (removed ? prio(r) < 0 : prio(r) >= 0)), [rows, removed])
