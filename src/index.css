@@ -10,7 +10,7 @@ button.primary { background:var(--red); color:#fff; border-color:var(--red); pad
 .hero { display:grid; grid-template-columns:1fr 1fr; gap:40px; align-items:center; padding:56px 0 24px; }
 .hero h2 { font-size:30px; line-height:1.3; margin:6px 0 20px; letter-spacing:-.01em; }
 @font-face { font-family:'Brush'; src:url('/fonts/brush.woff2') format('woff2'); font-display:swap; }
-.kicker { font-family:'Brush','STKaiti','KaiTi',serif; color:var(--red); font-size:48px; line-height:1.1; letter-spacing:.04em; margin:0 0 4px; }
+.hero .kicker { font-family:'Brush','STKaiti','KaiTi',serif; color:var(--red); font-size:48px; line-height:1.1; letter-spacing:.04em; font-weight:400; margin:0 0 24px; }
 .points { list-style:none; padding:0; margin:0 0 28px; display:flex; flex-direction:column; gap:14px; }
 .points li { display:flex; gap:12px; align-items:flex-start; }
 .points b { flex:none; width:30px; height:30px; border-radius:8px; background:var(--red); color:#fff; display:grid; place-items:center; font-size:15px; }
@@ -58,7 +58,7 @@ button.title { border:none; padding:0; font:inherit; display:flex; align-items:c
 @media (max-width: 760px) {
   .hero { grid-template-columns:1fr; gap:28px; padding-top:24px; }
   .hero h2 { font-size:24px; }
-  .kicker { font-size:40px; }
+  .hero .kicker { font-size:40px; }
   .demo { order:-1; }
 }
 @media (max-width: 600px) {

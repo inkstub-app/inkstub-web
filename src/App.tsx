@@ -110,8 +110,7 @@ export default function App() {
       ) : !authenticated ? (
         <section className="hero">
           <div className="pitch">
-            <p className="kicker">好记性不如烂笔头</p>
-            <h2>你的 agent 做过什么、定过什么，都记在这里。</h2>
+            <h2 className="kicker">好记性不如烂笔头</h2>
             <ul className="points">
               <li><b>记</b><span>agent 每做完一件事，自己写一条：决定、发现、上线改动、待办、教训。</span></li>
               <li><b>锁</b><span>在你的机器上加密后才上链，只有你能读，不用你维护服务器。</span></li>
