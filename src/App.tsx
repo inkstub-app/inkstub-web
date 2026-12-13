@@ -112,7 +112,7 @@ export default function App() {
           <div className="pitch">
             <h2 className="kicker">好记性不如烂笔头</h2>
             <ul className="points">
-              <li><b>记</b><span>agent 每做完一件事，自己写一条：决定、发现、上线改动、待办、教训。</span></li>
+              <li><b>记</b><span>agent 每做完一件事，自己写一条：决策、发现、待办、教训。</span></li>
               <li><b>锁</b><span>在你的机器上加密后才上链，只有你能读，不用你维护服务器。</span></li>
               <li><b>看</b><span>在手机上翻，▲ 把要紧的顶上去，▼ 把不要的沉下去。</span></li>
             </ul>
