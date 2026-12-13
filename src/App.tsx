@@ -6,6 +6,8 @@ import { client, CONTRACT, FAUCET, SCAN } from './chain'
 import { deriveKey, KEY_MESSAGE, type ContentKey } from './crypto'
 import Records from './Records'
 import Keys from './Keys'
+import Pair from './Pair'
+import { readPairRequest } from './pairing'
 
 export default function App() {
   const { ready, authenticated, login, logout, user, getAccessToken } = usePrivy()
@@ -18,6 +20,7 @@ export default function App() {
   const wallet = wallets.find((w) => w.walletClientType === 'privy')
   const [ck, setCk] = useState<ContentKey | null>(null)
   const [keyErr, setKeyErr] = useState('')
+  const [pairReq, setPairReq] = useState(readPairRequest)
 
   // The content key comes from the wallet signing a fixed sentence: same
   // wallet, same signature, same key, on any device.
@@ -125,6 +128,8 @@ export default function App() {
       {!ready ? (
         <p className="muted">加载中…</p>
       ) : !authenticated ? (
+        <>
+        {pairReq && <p className="fresh"><b>有一个 agent 请求接入你的烂笔头。</b>用 Google 登录后就能授权。</p>}
         <section className="hero">
           <div className="pitch">
             <h2 className="kicker">好记性不如烂笔头</h2>
@@ -138,6 +143,7 @@ export default function App() {
           </div>
           <img className="demo" src="/intro.gif" alt="agent 记笔记、加密上链、你在手机上看" width="480" height="270" />
         </section>
+        </>
       ) : (
         !ck ? (
           keyErr ? (
@@ -145,6 +151,8 @@ export default function App() {
           ) : (
             <p className="muted">正在解锁…</p>
           )
+        ) : pairReq ? (
+          <Pair req={pairReq} owner={wallet!.address as Hex} ck={ck} send={send} onDone={() => setPairReq(null)} />
         ) : tab === 'records' ? (
           <Records owner={wallet!.address as Hex} send={send} open={filters} ck={ck} onSetup={() => setTab('keys')} />
         ) : (
