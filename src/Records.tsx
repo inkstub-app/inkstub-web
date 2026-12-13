@@ -211,7 +211,18 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
         </div>
       )}
       {shown.length === 0 && <p className="muted">没有记录。</p>}
-      {shown.map((r) => <Card key={r.id} r={r} onVote={onVote} onErase={onErase} />)}
+      {shown.map((r) => (
+        <Card
+          key={r.id}
+          r={r}
+          onVote={onVote}
+          onErase={onErase}
+          onFilter={(k, v) => {
+            if (k === 'kind') { setKind(v); setRemoved(false) } else setSrc((s) => ({ ...s, [k]: v }))
+            window.scrollTo({ top: 0, behavior: 'smooth' })
+          }}
+        />
+      ))}
       {toast && (
         <div className="toast">
           #{toast.row.id} 已进垃圾桶 <button onClick={undo}>撤销</button>
@@ -288,11 +299,16 @@ function Chip({ on, onClick, children }: { on: boolean; onClick: () => void; chi
   return <button className={on ? 'chip on' : 'chip'} onClick={onClick}>{children}</button>
 }
 
-function Card({ r, onVote, onErase }: { r: Row; onVote: (r: Row, d: 'up' | 'down') => void; onErase: (r: Row) => void }) {
+function Card({ r, onVote, onErase, onFilter }: {
+  r: Row
+  onVote: (r: Row, d: 'up' | 'down') => void
+  onErase: (r: Row) => void
+  onFilter: (k: 'kind' | Src, v: string) => void
+}) {
   const [label, color] = KINDS[r.kind] ?? [r.kind, '#888']
   const closed = closedTodo(r)
   const tag = closed ? STATUS[r.status] ?? r.status : label
-  const source = [r.host, r.agent, sessionLabel(r)].filter(Boolean).join(' · ')
+  const source = ([['host', r.host], ['agent', r.agent], ['session', sessionLabel(r)]] as [Src, string | null][]).filter(([, v]) => v)
   const [txs, setTxs] = useState<Tx[] | 'loading' | string | null>(null)
   const toggleTxs = () => {
     if (txs) return setTxs(null)
@@ -302,13 +318,26 @@ function Card({ r, onVote, onErase }: { r: Row; onVote: (r: Row, d: 'up' | 'down
   return (
     <article className="card" style={{ borderLeftColor: closed ? '#9A9A9A' : color }}>
       <div className="meta">
-        {tag && <b style={{ color: closed ? '#9A9A9A' : color, textDecoration: r.status === 'dropped' ? 'line-through' : undefined }}>{tag}</b>}
+        {tag && (
+          <button className="pick" title="只看这一类" onClick={() => onFilter('kind', r.kind)}>
+            <b style={{ color: closed ? '#9A9A9A' : color, textDecoration: r.status === 'dropped' ? 'line-through' : undefined }}>{tag}</b>
+          </button>
+        )}
         <span>#{r.id}</span>
         <span>{new Date(r.ts).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
         <span>{r.topic}</span>
         {r.kind !== 'todo' && <span className={r.status === 'dropped' ? 'strike' : ''}>{STATUS[r.status] ?? r.status}</span>}
       </div>
-      {source && <div className="src">{source}</div>}
+      {source.length > 0 && (
+        <div className="src">
+          {source.map(([k, v], i) => (
+            <span key={k}>
+              {i > 0 && ' · '}
+              <button className="pick" title="加进筛选" onClick={() => onFilter(k, v!)}>{v}</button>
+            </span>
+          ))}
+        </div>
+      )}
       <h3>{r.title}</h3>
       {r.body && <p className="body">{r.body}</p>}
       {r.refs?.length ? (
