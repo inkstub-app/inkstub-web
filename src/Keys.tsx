@@ -82,6 +82,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
             <button onClick={() => copy(command(fresh.key, ck.raw), 'cmd')}>{copied ? '已复制' : '复制命令'}</button>
             <button onClick={() => setFresh(null)}>我已保存</button>
           </div>
+          <p className="muted">Claude Code 装完就会自动用上。Cursor、Claude 桌面版、Codex、Gemini CLI 等，再在它的 MCP 设置里加一行，见<a href="https://github.com/inkstub-app/inkstub-skills#其他-agentmcp" target="_blank" rel="noreferrer">接入说明</a>。</p>
         </div>
       )}
       {err && <p className="err">{err}</p>}
