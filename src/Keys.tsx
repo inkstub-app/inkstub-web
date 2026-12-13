@@ -6,6 +6,14 @@ import { call, consent, readAgents, SCAN, type Agent } from './chain'
 import { encrypt, type ContentKey } from './crypto'
 
 type Send = (data: Hex) => Promise<TransactionReceipt>
+const AGENTS: [string, string][] = [
+  ['claude-code', 'Claude Code'],
+  ['codex', 'Codex'],
+  ['cursor', 'Cursor'],
+  ['claude-desktop', 'Claude 桌面版'],
+  ['gemini', 'Gemini CLI'],
+  ['other', '其他'],
+]
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: ContentKey }) {
@@ -15,6 +23,8 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
   const [name, setName] = useState('我的电脑')
   const [fresh, setFresh] = useState<{ name: string; key: Hex } | null>(null)
   const [copied, setCopied] = useState('')
+  const [targets, setTargets] = useState<string[]>(['claude-code'])
+  const toggle = (t: string) => setTargets((ts) => (ts.includes(t) ? ts.filter((x) => x !== t) : [...ts, t]))
 
   const load = () => readAgents(ck, owner).then(setAgents, (e) => setErr(String(e.message || e)))
   useEffect(() => {
@@ -54,12 +64,12 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
 
   const file = (name: string, value: string) =>
     `printf '%s' '${value}' > ~/.config/agent-memory/${name} && chmod 600 ~/.config/agent-memory/${name}`
-  const command = (key: string, content: string) =>
+  const command = (key: string, content: string, target: string) =>
     [
       `mkdir -p ~/.config/agent-memory ~/.claude/skills && ${file('agent_key', key)} && ${file('content_key', content)}`,
       'python3 -m pip install --user -q eth-account cryptography 2>/dev/null || python3 -m pip install --user -q --break-system-packages eth-account cryptography',
       '[ -d ~/.claude/inkstub-skills ] || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
-      '[ -e ~/.claude/skills/agent-memory ] || ln -s ~/.claude/inkstub-skills/agent-memory ~/.claude/skills/agent-memory',
+      `python3 ~/.claude/inkstub-skills/agent-memory/scripts/install.py ${target}`,
     ].join('\n')
   const mask = (key: string) => `${key.slice(0, 8)}${'•'.repeat(12)}${key.slice(-4)}`
   const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => setCopied(what))
@@ -76,13 +86,22 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
       {fresh && (
         <div className="fresh">
           <p><b>「{fresh.name}」的 agent 密钥只显示这一次，请现在复制保存。</b></p>
-          <p className="muted">在 agent 所在的机器上，把这段命令整个粘贴到终端运行（页面上遮住了密钥，复制的是完整的）。Mac、Linux 直接用；Windows 请在 Git Bash 或 WSL 里运行。</p>
-          <pre>{command(mask(fresh.key), mask(ck.raw))}</pre>
+          <p className="muted">这台机器上用哪个 agent？可以多选，每个给一段完整的命令，粘贴到终端运行即可（页面上遮住了密钥，复制的是完整的）。Mac、Linux 直接用；Windows 请在 Git Bash 或 WSL 里运行。</p>
+          <div className="group">
+            {AGENTS.map(([t, label]) => (
+              <button key={t} className={targets.includes(t) ? 'chip on' : 'chip'} onClick={() => toggle(t)}>{label}</button>
+            ))}
+          </div>
+          {AGENTS.filter(([t]) => targets.includes(t)).map(([t, label]) => (
+            <div key={t}>
+              <p><b>{label}</b>{t === 'other' ? '：运行后会打印一段说明，放进它的说明文件（比如 AGENTS.md）' : ''}</p>
+              <pre>{command(mask(fresh.key), mask(ck.raw), t)}</pre>
+              <button onClick={() => copy(command(fresh.key, ck.raw, t), t)}>{copied === t ? '已复制' : `复制 ${label} 的命令`}</button>
+            </div>
+          ))}
           <div className="bar">
-            <button onClick={() => copy(command(fresh.key, ck.raw), 'cmd')}>{copied ? '已复制' : '复制命令'}</button>
             <button onClick={() => setFresh(null)}>我已保存</button>
           </div>
-          <p className="muted">Claude Code 装完就会自动用上。Cursor、Claude 桌面版、Codex、Gemini CLI 等，再在它的 MCP 设置里加一行，见<a href="https://github.com/inkstub-app/inkstub-skills#其他-agentmcp" target="_blank" rel="noreferrer">接入说明</a>。</p>
         </div>
       )}
       {err && <p className="err">{err}</p>}
