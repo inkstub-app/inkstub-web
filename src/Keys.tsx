@@ -24,6 +24,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
   const [fresh, setFresh] = useState<{ name: string; key: Hex } | null>(null)
   const [copied, setCopied] = useState('')
   const [targets, setTargets] = useState<string[]>(['claude-code'])
+  const [open, setOpen] = useState('')
   const toggle = (t: string) => setTargets((ts) => (ts.includes(t) ? ts.filter((x) => x !== t) : [...ts, t]))
 
   const load = () => readAgents(ck, owner).then(setAgents, (e) => setErr(String(e.message || e)))
@@ -64,15 +65,32 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
 
   const file = (name: string, value: string) =>
     `printf '%s' '${value}' > ~/.config/agent-memory/${name} && chmod 600 ~/.config/agent-memory/${name}`
-  const command = (key: string, content: string, target: string) =>
-    [
-      `mkdir -p ~/.config/agent-memory ~/.claude/skills && ${file('agent_key', key)} && ${file('content_key', content)}`,
-      'python3 -m pip install --user -q eth-account cryptography 2>/dev/null || python3 -m pip install --user -q --break-system-packages eth-account cryptography',
+  const install = (target: string) => [
+    'python3 -m pip install --user -q eth-account cryptography 2>/dev/null || python3 -m pip install --user -q --break-system-packages eth-account cryptography',
       '[ -d ~/.claude/inkstub-skills ] || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
-      `python3 ~/.claude/inkstub-skills/agent-memory/scripts/install.py ${target}`,
-    ].join('\n')
+    `python3 ~/.claude/inkstub-skills/agent-memory/scripts/install.py ${target}`,
+  ]
+  const command = (key: string, content: string, target: string) =>
+    [`mkdir -p ~/.config/agent-memory ~/.claude/skills && ${file('agent_key', key)} && ${file('content_key', content)}`, ...install(target)].join('\n')
   const mask = (key: string) => `${key.slice(0, 8)}${'•'.repeat(12)}${key.slice(-4)}`
   const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => setCopied(what))
+
+  const picker = (show: (t: string) => string, full: (t: string) => string) => (
+    <>
+      <div className="group">
+        {AGENTS.map(([t, label]) => (
+          <button key={t} className={targets.includes(t) ? 'chip on' : 'chip'} onClick={() => toggle(t)}>{label}</button>
+        ))}
+      </div>
+      {AGENTS.filter(([t]) => targets.includes(t)).map(([t, label]) => (
+        <div key={t}>
+          <p><b>{label}</b>{t === 'other' ? '：运行后会打印一段说明，放进它的说明文件（比如 AGENTS.md）' : ''}</p>
+          <pre>{show(t)}</pre>
+          <button onClick={() => copy(full(t), t)}>{copied === t ? '已复制' : `复制 ${label} 的命令`}</button>
+        </div>
+      ))}
+    </>
+  )
 
   return (
     <section>
@@ -87,18 +105,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
         <div className="fresh">
           <p><b>「{fresh.name}」的 agent 密钥只显示这一次，请现在复制保存。</b></p>
           <p className="muted">这台机器上用哪个 agent？可以多选，每个给一段完整的命令，粘贴到终端运行即可（页面上遮住了密钥，复制的是完整的）。Mac、Linux 直接用；Windows 请在 Git Bash 或 WSL 里运行。</p>
-          <div className="group">
-            {AGENTS.map(([t, label]) => (
-              <button key={t} className={targets.includes(t) ? 'chip on' : 'chip'} onClick={() => toggle(t)}>{label}</button>
-            ))}
-          </div>
-          {AGENTS.filter(([t]) => targets.includes(t)).map(([t, label]) => (
-            <div key={t}>
-              <p><b>{label}</b>{t === 'other' ? '：运行后会打印一段说明，放进它的说明文件（比如 AGENTS.md）' : ''}</p>
-              <pre>{command(mask(fresh.key), mask(ck.raw), t)}</pre>
-              <button onClick={() => copy(command(fresh.key, ck.raw, t), t)}>{copied === t ? '已复制' : `复制 ${label} 的命令`}</button>
-            </div>
-          ))}
+          {picker((t) => command(mask(fresh.key), mask(ck.raw), t), (t) => command(fresh.key, ck.raw, t))}
           <div className="bar">
             <button onClick={() => setFresh(null)}>我已保存</button>
           </div>
@@ -111,7 +118,8 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
         <p className="muted">还没有 agent。</p>
       ) : (
         agents.map((a) => (
-          <article className="card keyrow" key={a.address}>
+          <div key={a.address}>
+          <article className="card keyrow">
             <div>
               <h3>{a.name}</h3>
               <div className="src">
@@ -119,8 +127,18 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
                 {a.balance != null && ` · ${Number(formatEther(a.balance)).toFixed(4)} INKSTUB`}
               </div>
             </div>
-            <button disabled={!!busy} onClick={() => revoke(a)}>作废</button>
+            <div className="bar">
+              <button onClick={() => { setOpen(open === a.address ? '' : a.address); setCopied('') }}>{open === a.address ? '收起' : '装到其他 agent'}</button>
+              <button disabled={!!busy} onClick={() => revoke(a)}>作废</button>
+            </div>
           </article>
+          {open === a.address && (
+            <div className="fresh">
+              <p className="muted">在已经装过「{a.name}」的那台机器上，给其他 agent 也装上。可以多选，每个给一段命令，不含密钥，用的是那台机器上已有的密钥。Windows 请在 Git Bash 或 WSL 里运行。</p>
+              {picker((t) => install(t).join('\n'), (t) => install(t).join('\n'))}
+            </div>
+          )}
+          </div>
         ))
       )}
     </section>
