@@ -67,7 +67,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
     `printf '%s' '${value}' > ~/.config/agent-memory/${name} && chmod 600 ~/.config/agent-memory/${name}`
   const install = (target: string) => [
     'python3 -m pip install --user -q eth-account cryptography 2>/dev/null || python3 -m pip install --user -q --break-system-packages eth-account cryptography',
-      '[ -d ~/.claude/inkstub-skills ] || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
+      'git -C ~/.claude/inkstub-skills pull -q 2>/dev/null || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
     `python3 ~/.claude/inkstub-skills/agent-memory/scripts/install.py ${target}`,
   ]
   const command = (key: string, content: string, target: string) =>
