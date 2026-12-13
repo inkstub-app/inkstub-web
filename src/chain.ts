@@ -105,7 +105,8 @@ export async function syncBook(owner: Hex, have: Book | null): Promise<Book | nu
   ])
   const added = await readPages(owner, have.size, Number(size))
   const known = new Set(have.recs.map((r) => r.id))
-  const touched = [...new Set(mine.filter((l) => l.topics[0] !== namedEvent).map((l) => Number(BigInt(l.topics[1]))))].filter((id) => known.has(id))
+  // A known record only changes by a status change, a vote or an erase; Recorded is for new ones.
+  const touched = [...new Set(mine.filter((l) => l.topics[0] !== namedEvent && l.topics[0] !== bookEvents[0]).map((l) => Number(BigInt(l.topics[1]))))].filter((id) => known.has(id))
   const fresh = new Map((await Promise.all(touched.map((id) => read('get', [BigInt(id)])))).map((r) => [Number(r.id), raw(r)]))
   return { size: Number(size), block, recs: [...have.recs.map((r) => fresh.get(r.id) ?? r), ...added], names: [...names] }
 }
