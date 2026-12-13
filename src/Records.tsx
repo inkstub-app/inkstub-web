@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSensors } from '@dnd-kit/core'
+import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { toHex, type Hex, type TransactionReceipt } from 'viem'
 import { call, history, readBook, SCAN, watchBook, type Row, type Tx } from './chain'
 import { encrypt, type ContentKey } from './crypto'
@@ -32,7 +35,10 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [removed, setRemoved] = useState(false)
   const [newest, setNewest] = useState(false)
   const [more, setMore] = useState<Record<string, boolean>>({})
-  const [showHidden, setShowHidden] = useState(false)
+  // The owner's drag order per filter row, kept on this device.
+  const orderKey = `inkstub:order:${owner}`
+  const [order, setOrder] = useState<Record<string, string[]>>(() => JSON.parse(localStorage.getItem(orderKey) || '{}'))
+  useEffect(() => localStorage.setItem(orderKey, JSON.stringify(order)), [orderKey, order])
   const [src, setSrc] = useState<Record<Src, string>>({ host: 'all', agent: 'all', session: 'all' })
   const [voteErr, setVoteErr] = useState('')
   const [toast, setToast] = useState<{ row: Row; prev: number } | null>(null)
@@ -88,32 +94,21 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
     }
   }
 
-  // A session's name and hidden flag go on chain together; the newest entry wins.
-  async function nameSessions(label: string, name: string | null, hidden: boolean) {
+  async function rename(label: string) {
     const ids = [...new Set((rows || []).filter((r) => r.session && sessionLabel(r) === label).map((r) => r.session!))]
-    if (ids.length === 0) return
+    const name = prompt('会话的新名字', label)?.trim()
+    if (!name || name === label || ids.length === 0) return
     const before = rows
-    setRows((rs) => rs!.map((x) => (x.session && ids.includes(x.session) ? { ...x, session_name: name, session_hidden: hidden } : x)))
+    setRows((rs) => rs!.map((x) => (x.session && ids.includes(x.session) ? { ...x, session_name: name } : x)))
+    setSrc((s) => ({ ...s, session: name }))
+    setOrder((o) => ({ ...o, session: (o.session || []).map((v) => (v === label ? name : v)) }))
     try {
-      for (const session of ids) await send(call.nameSession(toHex(await encrypt(ck, JSON.stringify({ session, name, hidden })))))
+      for (const session of ids) await send(call.nameSession(toHex(await encrypt(ck, JSON.stringify({ session, name })))))
     } catch (e) {
       setRows(before)
+      setSrc((s) => ({ ...s, session: label }))
       setVoteErr(String((e as Error).message || e))
     }
-  }
-
-  function rename(label: string) {
-    const name = prompt('会话的新名字', label)?.trim()
-    if (!name || name === label) return
-    const hidden = (rows || []).some((r) => sessionLabel(r) === label && r.session_hidden)
-    setSrc((s) => ({ ...s, session: name }))
-    nameSessions(label, name, hidden)
-  }
-
-  function hide(label: string, hidden: boolean) {
-    const r = (rows || []).find((x) => sessionLabel(x) === label)
-    if (hidden) setSrc((s) => ({ ...s, session: 'all' }))
-    nameSessions(label, r?.session_name ?? null, hidden)
   }
 
   async function undo() {
@@ -137,7 +132,13 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
     // base is newest first, so insertion order is most recently active first.
     return [...m.entries()]
   }
-  const hiddenLabels = new Set(base.filter((r) => r.session_hidden).map(sessionLabel))
+  // New values (most recent first) lead, then the order the owner dragged.
+  const arrange = (k: Src) => {
+    const all = counts(k)
+    const saved = order[k] || []
+    const at = new Map(saved.map((v, i) => [v, i]))
+    return [...all.filter(([v]) => !at.has(v)), ...all.filter(([v]) => at.has(v)).sort((a, b) => at.get(a[0])! - at.get(b[0])!)]
+  }
   const TOP = 5
 
   const active: [string, () => void][] = [
@@ -179,32 +180,28 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
               <span className="glabel">{label}</span>
               <Chip on={src[k] === 'all'} onClick={() => setSrc({ ...src, [k]: 'all' })}>全部</Chip>
               {(() => {
-                const all = counts(k)
-                const visible = all.filter(([v]) => k !== 'session' || !hiddenLabels.has(v))
-                const hidden = all.filter(([v]) => k === 'session' && hiddenLabels.has(v))
-                const top = more[k] ? visible : visible.filter(([v], i) => i < TOP || src[k] === v)
-                const chip = ([v, n]: [string, number]) => (
-                  <Chip key={v} on={src[k] === v} onClick={() => setSrc({ ...src, [k]: v })}>{v} {n}</Chip>
-                )
+                const all = arrange(k)
+                const shownChips = more[k] ? all : all.filter(([v], i) => i < TOP || src[k] === v)
                 return (
                   <>
-                    {top.map(chip)}
-                    {visible.length > TOP && (
+                    <SortRow
+                      items={shownChips}
+                      selected={src[k]}
+                      onPick={(v) => setSrc({ ...src, [k]: v })}
+                      onMove={(from, to) => {
+                        const list = all.map(([v]) => v)
+                        const a = list.indexOf(from)
+                        const b = list.indexOf(to)
+                        setOrder({ ...order, [k]: arrayMove(list, a, b) })
+                      }}
+                    />
+                    {all.length > TOP && (
                       <button className="chip" onClick={() => setMore({ ...more, [k]: !more[k] })}>
-                        {more[k] ? '收起' : `更多 ${visible.length - TOP}`}
+                        {more[k] ? '收起' : `更多 ${all.length - TOP}`}
                       </button>
                     )}
-                    {hidden.length > 0 && (
-                      <button className={showHidden ? 'chip on' : 'chip'} onClick={() => setShowHidden(!showHidden)}>已隐藏 {hidden.length}</button>
-                    )}
-                    {showHidden && hidden.map(chip)}
                     {k === 'session' && src.session !== 'all' && (
-                      <>
-                        <button className="chip" onClick={() => rename(src.session)}>✎ 改名</button>
-                        {hiddenLabels.has(src.session)
-                          ? <button className="chip" onClick={() => hide(src.session, false)}>取消隐藏</button>
-                          : <button className="chip" onClick={() => hide(src.session, true)}>隐藏</button>}
-                      </>
+                      <button className="chip" onClick={() => rename(src.session)}>✎ 改名</button>
                     )}
                   </>
                 )
@@ -237,6 +234,53 @@ function Welcome({ onSetup }: { onSetup: () => void }) {
       </ol>
       <button className="primary" onClick={onSetup}>添加 agent</button>
     </section>
+  )
+}
+
+function SortRow({ items, selected, onPick, onMove }: {
+  items: [string, number][]
+  selected: string
+  onPick: (v: string) => void
+  onMove: (from: string, to: string) => void
+}) {
+  // Mouse: drag after moving 6px. Touch: hold a moment, then drag, so the page still scrolls.
+  const sensors = useSensors(
+    useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 6 } }),
+  )
+  const dragged = useRef(false)
+  return (
+    <DndContext
+      sensors={sensors}
+      collisionDetection={closestCenter}
+      onDragStart={() => { dragged.current = true }}
+      onDragEnd={({ active, over }) => {
+        if (over && active.id !== over.id) onMove(String(active.id), String(over.id))
+        setTimeout(() => { dragged.current = false })
+      }}
+    >
+      <SortableContext items={items.map(([v]) => v)} strategy={rectSortingStrategy}>
+        {items.map(([v, n]) => (
+          <SortChip key={v} id={v} on={selected === v} onClick={() => !dragged.current && onPick(v)}>{v} {n}</SortChip>
+        ))}
+      </SortableContext>
+    </DndContext>
+  )
+}
+
+function SortChip({ id, on, onClick, children }: { id: string; on: boolean; onClick: () => void; children: React.ReactNode }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+  return (
+    <button
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      className={on ? 'chip on' : 'chip'}
+      style={{ transform: CSS.Translate.toString(transform), transition, opacity: isDragging ? 0.6 : 1, zIndex: isDragging ? 1 : undefined }}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   )
 }
 

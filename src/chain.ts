@@ -45,7 +45,6 @@ export type Row = {
   agent: string | null
   session: string | null
   session_name: string | null
-  session_hidden: boolean
   priority: number
 }
 export type Agent = { address: Hex; name: string; balance?: bigint }
@@ -68,11 +67,10 @@ export async function readBook(k: ContentKey, owner: Hex): Promise<Row[]> {
   const starts: bigint[] = []
   for (let s = 0n; s < size; s += PAGE) starts.push(s)
   const pages = await Promise.all(starts.map((s) => read('page', [owner, s, PAGE])))
-  // Later entries win: each one carries a session's current name and whether it is hidden.
-  const names = new Map<string, { name: string | null; hidden: boolean }>()
+  const names = new Map<string, string>()
   for (const p of named) {
     const d = await openJson(k, p)
-    if (d?.session) names.set(d.session, { name: d.name ?? null, hidden: !!d.hidden })
+    if (d?.session) names.set(d.session, d.name)
   }
   const rows = await Promise.all(
     pages.flat().filter((r: any) => r.payload !== '0x').map(async (r: any): Promise<Row> => {
@@ -90,8 +88,7 @@ export async function readBook(k: ContentKey, owner: Hex): Promise<Row[]> {
         host: d.host ?? null,
         agent: d.agent ?? null,
         session: d.session ?? null,
-        session_name: d.session ? names.get(d.session)?.name ?? null : null,
-        session_hidden: d.session ? !!names.get(d.session)?.hidden : false,
+        session_name: d.session ? names.get(d.session) ?? null : null,
       }
     }),
   )
