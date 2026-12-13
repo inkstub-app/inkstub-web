@@ -81,7 +81,7 @@ export default function App() {
     if (!authenticated) setCk(null)
   }, [authenticated])
   return (
-    <main>
+    <main className={ready && !authenticated ? 'wide' : undefined}>
       <header>
         <div className="left">
           {authenticated && tab === 'records' && (
@@ -109,9 +109,18 @@ export default function App() {
         <p className="muted">加载中…</p>
       ) : !authenticated ? (
         <section className="hero">
-          <p>agent 记下的决定、发现、上线改动、待办和教训。</p>
-          <button className="primary" onClick={login}>用 Google 登录</button>
-          <p className="muted">内容在你的机器上加密后才上链，只有你能读。<a href="/privacy.html">隐私说明</a></p>
+          <div className="pitch">
+            <p className="kicker">好记性不如烂笔头</p>
+            <h2>你的 agent 做过什么、定过什么，都记在这里。</h2>
+            <ul className="points">
+              <li><b>记</b><span>agent 每做完一件事，自己写一条：决定、发现、上线改动、待办、教训。</span></li>
+              <li><b>锁</b><span>在你的机器上加密后才上链，只有你能读，不用你维护服务器。</span></li>
+              <li><b>看</b><span>在手机上翻，▲ 把要紧的顶上去，▼ 把不要的沉下去。</span></li>
+            </ul>
+            <button className="primary big" onClick={login}>用 Google 登录</button>
+            <p className="muted small">免费。<a href="/privacy.html">隐私说明</a> · <a href="https://github.com/inkstub-app">开源代码</a></p>
+          </div>
+          <img className="demo" src="/intro.gif" alt="agent 记笔记、加密上链、你在手机上看" width="480" height="270" />
         </section>
       ) : (
         !ck ? (
@@ -126,7 +135,7 @@ export default function App() {
           <Keys owner={wallet!.address as Hex} send={send} ck={ck} />
         )
       )}
-      <footer><a href="/privacy.html">隐私说明</a></footer>
+      {authenticated && <footer><a href="/privacy.html">隐私说明</a></footer>}
     </main>
   )
 }
