@@ -30,6 +30,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [err, setErr] = useState('')
   const [kind, setKind] = useState('all')
   const [removed, setRemoved] = useState(false)
+  const [newest, setNewest] = useState(false)
   const [src, setSrc] = useState<Record<Src, string>>({ host: 'all', agent: 'all', session: 'all' })
   const [voteErr, setVoteErr] = useState('')
   const [toast, setToast] = useState<{ row: Row; prev: number } | null>(null)
@@ -48,11 +49,12 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
         SOURCES.every(([k]) => src[k] === 'all' || srcValue(r, k) === src[k]),
     )
     const order = new Map(list.map((r, i) => [r.id, i]))
+    if (newest) return list
     return list.sort(
       (a, b) =>
         Number(closedTodo(a)) - Number(closedTodo(b)) || prio(b) - prio(a) || order.get(a.id)! - order.get(b.id)!,
     )
-  }, [base, kind, src])
+  }, [base, kind, src, newest])
 
   const setPrio = (id: number, p: number) => setRows((rs) => rs!.map((x) => (x.id === id ? { ...x, priority: p } : x)))
 
@@ -104,7 +106,8 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   }
 
   const active: [string, () => void][] = [
-    ...(removed ? [['已移除', () => setRemoved(false)] as [string, () => void]] : []),
+    ...(newest ? [['最新', () => setNewest(false)] as [string, () => void]] : []),
+    ...(removed ? [['垃圾桶', () => setRemoved(false)] as [string, () => void]] : []),
     ...(kind !== 'all' ? [[`类型：${KINDS[kind]?.[0] ?? kind}`, () => setKind('all')] as [string, () => void]] : []),
     ...SOURCES.filter(([k]) => src[k] !== 'all').map(
       ([k, label]) => [`${label}：${src[k]}`, () => setSrc({ ...src, [k]: 'all' })] as [string, () => void],
@@ -129,11 +132,12 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
       {open && (
         <div className="filters">
           <div className="group">
+            <Chip on={newest} onClick={() => setNewest(!newest)}>最新</Chip>
             <Chip on={kind === 'all' && !removed} onClick={() => { setKind('all'); setRemoved(false) }}>全部</Chip>
             {Object.entries(KINDS).filter(([k]) => k !== 'change').map(([k, [label]]) => (
               <Chip key={k} on={kind === k} onClick={() => setKind(k)}>{label}</Chip>
             ))}
-            <Chip on={removed} onClick={() => setRemoved(!removed)}>已移除 {removedCount}</Chip>
+            <Chip on={removed} onClick={() => setRemoved(!removed)}>垃圾桶 {removedCount}</Chip>
           </div>
           {SOURCES.map(([k, label]) => (
             <div className="group" key={k}>
@@ -150,7 +154,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
       {shown.map((r) => <Card key={r.id} r={r} onVote={onVote} onErase={onErase} />)}
       {toast && (
         <div className="toast">
-          已移出 #{toast.row.id} <button onClick={undo}>撤销</button>
+          #{toast.row.id} 已进垃圾桶 <button onClick={undo}>撤销</button>
         </div>
       )}
     </>
