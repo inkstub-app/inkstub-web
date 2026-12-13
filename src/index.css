@@ -83,3 +83,5 @@ main.wide { max-width:1000px; }
 .menu > div { padding:4px 8px; overflow:hidden; text-overflow:ellipsis; }
 .menu > button, .menu > a { border:none; text-align:left; padding:8px; border-radius:6px; color:inherit; text-decoration:none; font-size:14px; }
 .menu > button:hover, .menu > a:hover { background:rgba(0,0,0,.05); }
+.pick { border:none; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; }
+.pick:hover { text-decoration:underline; }
