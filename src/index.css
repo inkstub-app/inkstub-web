@@ -21,7 +21,8 @@ button.big { font-size:16px; padding:12px 26px; border-radius:10px; }
 .muted { color:var(--muted); }
 .err { color:var(--red); }
 .bar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:8px 0; }
-.icon { font-size:18px; padding:4px 10px; min-height:36px; }
+.icon { font-size:18px; padding:4px 10px; min-height:36px; display:flex; align-items:center; color:#2F5FD0; }
+.icon.on { background:#2F5FD0; color:#fff; border-color:#2F5FD0; }
 .filters { display:flex; flex-direction:column; gap:8px; margin:8px 0 12px; }
 .group { display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
 .glabel { color:var(--muted); font-size:12px; width:44px; }
