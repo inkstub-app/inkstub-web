@@ -31,6 +31,8 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [kind, setKind] = useState('all')
   const [removed, setRemoved] = useState(false)
   const [newest, setNewest] = useState(false)
+  const [more, setMore] = useState<Record<string, boolean>>({})
+  const [showHidden, setShowHidden] = useState(false)
   const [src, setSrc] = useState<Record<Src, string>>({ host: 'all', agent: 'all', session: 'all' })
   const [voteErr, setVoteErr] = useState('')
   const [toast, setToast] = useState<{ row: Row; prev: number } | null>(null)
@@ -86,20 +88,32 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
     }
   }
 
-  async function rename(label: string) {
+  // A session's name and hidden flag go on chain together; the newest entry wins.
+  async function nameSessions(label: string, name: string | null, hidden: boolean) {
     const ids = [...new Set((rows || []).filter((r) => r.session && sessionLabel(r) === label).map((r) => r.session!))]
-    const name = prompt('会话的新名字', label)?.trim()
-    if (!name || name === label || ids.length === 0) return
+    if (ids.length === 0) return
     const before = rows
-    setRows((rs) => rs!.map((x) => (x.session && ids.includes(x.session) ? { ...x, session_name: name } : x)))
-    setSrc((s) => ({ ...s, session: name }))
+    setRows((rs) => rs!.map((x) => (x.session && ids.includes(x.session) ? { ...x, session_name: name, session_hidden: hidden } : x)))
     try {
-      for (const session of ids) await send(call.nameSession(toHex(await encrypt(ck, JSON.stringify({ session, name })))))
+      for (const session of ids) await send(call.nameSession(toHex(await encrypt(ck, JSON.stringify({ session, name, hidden })))))
     } catch (e) {
       setRows(before)
-      setSrc((s) => ({ ...s, session: label }))
       setVoteErr(String((e as Error).message || e))
     }
+  }
+
+  function rename(label: string) {
+    const name = prompt('会话的新名字', label)?.trim()
+    if (!name || name === label) return
+    const hidden = (rows || []).some((r) => sessionLabel(r) === label && r.session_hidden)
+    setSrc((s) => ({ ...s, session: name }))
+    nameSessions(label, name, hidden)
+  }
+
+  function hide(label: string, hidden: boolean) {
+    const r = (rows || []).find((x) => sessionLabel(x) === label)
+    if (hidden) setSrc((s) => ({ ...s, session: 'all' }))
+    nameSessions(label, r?.session_name ?? null, hidden)
   }
 
   async function undo() {
@@ -120,8 +134,11 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
       const v = srcValue(r, k)
       if (v) m.set(v, (m.get(v) || 0) + 1)
     })
-    return [...m.entries()].sort((a, b) => b[1] - a[1])
+    // base is newest first, so insertion order is most recently active first.
+    return [...m.entries()]
   }
+  const hiddenLabels = new Set(base.filter((r) => r.session_hidden).map(sessionLabel))
+  const TOP = 5
 
   const active: [string, () => void][] = [
     ...(newest ? [['最新', () => setNewest(false)] as [string, () => void]] : []),
@@ -161,10 +178,37 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
             <div className="group" key={k}>
               <span className="glabel">{label}</span>
               <Chip on={src[k] === 'all'} onClick={() => setSrc({ ...src, [k]: 'all' })}>全部</Chip>
-              {counts(k).map(([v, n]) => (
-                <Chip key={v} on={src[k] === v} onClick={() => setSrc({ ...src, [k]: v })}>{v} {n}</Chip>
-              ))}
-              {k === 'session' && src.session !== 'all' && <button className="chip" onClick={() => rename(src.session)}>✎ 改名</button>}
+              {(() => {
+                const all = counts(k)
+                const visible = all.filter(([v]) => k !== 'session' || !hiddenLabels.has(v))
+                const hidden = all.filter(([v]) => k === 'session' && hiddenLabels.has(v))
+                const top = more[k] ? visible : visible.filter(([v], i) => i < TOP || src[k] === v)
+                const chip = ([v, n]: [string, number]) => (
+                  <Chip key={v} on={src[k] === v} onClick={() => setSrc({ ...src, [k]: v })}>{v} {n}</Chip>
+                )
+                return (
+                  <>
+                    {top.map(chip)}
+                    {visible.length > TOP && (
+                      <button className="chip" onClick={() => setMore({ ...more, [k]: !more[k] })}>
+                        {more[k] ? '收起' : `更多 ${visible.length - TOP}`}
+                      </button>
+                    )}
+                    {hidden.length > 0 && (
+                      <button className={showHidden ? 'chip on' : 'chip'} onClick={() => setShowHidden(!showHidden)}>已隐藏 {hidden.length}</button>
+                    )}
+                    {showHidden && hidden.map(chip)}
+                    {k === 'session' && src.session !== 'all' && (
+                      <>
+                        <button className="chip" onClick={() => rename(src.session)}>✎ 改名</button>
+                        {hiddenLabels.has(src.session)
+                          ? <button className="chip" onClick={() => hide(src.session, false)}>取消隐藏</button>
+                          : <button className="chip" onClick={() => hide(src.session, true)}>隐藏</button>}
+                      </>
+                    )}
+                  </>
+                )
+              })()}
             </div>
           ))}
         </div>
