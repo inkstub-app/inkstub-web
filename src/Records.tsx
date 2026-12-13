@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { Hex, TransactionReceipt } from 'viem'
+import { toHex, type Hex, type TransactionReceipt } from 'viem'
 import { call, history, readBook, SCAN, type Row, type Tx } from './chain'
-import type { ContentKey } from './crypto'
+import { encrypt, type ContentKey } from './crypto'
 
 const KINDS: Record<string, [string, string]> = {
   decision: ['决策', '#2F5FD0'],
@@ -84,6 +84,22 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
     }
   }
 
+  async function rename(label: string) {
+    const ids = [...new Set((rows || []).filter((r) => r.session && sessionLabel(r) === label).map((r) => r.session!))]
+    const name = prompt('会话的新名字', label)?.trim()
+    if (!name || name === label || ids.length === 0) return
+    const before = rows
+    setRows((rs) => rs!.map((x) => (x.session && ids.includes(x.session) ? { ...x, session_name: name } : x)))
+    setSrc((s) => ({ ...s, session: name }))
+    try {
+      for (const session of ids) await send(call.nameSession(toHex(await encrypt(ck, JSON.stringify({ session, name })))))
+    } catch (e) {
+      setRows(before)
+      setSrc((s) => ({ ...s, session: label }))
+      setVoteErr(String((e as Error).message || e))
+    }
+  }
+
   async function undo() {
     if (!toast) return
     const { row, prev } = toast
@@ -146,6 +162,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
               {counts(k).map(([v, n]) => (
                 <Chip key={v} on={src[k] === v} onClick={() => setSrc({ ...src, [k]: v })}>{v} {n}</Chip>
               ))}
+              {k === 'session' && src.session !== 'all' && <button className="chip" onClick={() => rename(src.session)}>✎ 改名</button>}
             </div>
           ))}
         </div>

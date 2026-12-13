@@ -26,6 +26,7 @@ const abi = parseAbi([
   'function revoke(address agent)',
   'function vote(uint256 id, bool up) returns (int32)',
   'function replaceContent(uint256 id, bytes payload)',
+  'function nameSession(bytes payload)',
 ])
 const KINDS = ['decision', 'finding', 'change', 'todo', 'lesson']
 const STATUSES = ['open', 'done', 'dropped']
@@ -117,6 +118,7 @@ export const call = {
   revoke: (agent: Hex) => encodeFunctionData({ abi, functionName: 'revoke', args: [agent] }),
   // Deleting empties the record's ciphertext; it is then hidden everywhere.
   erase: (id: number) => encodeFunctionData({ abi, functionName: 'replaceContent', args: [BigInt(id), '0x'] }),
+  nameSession: (payload: Hex) => encodeFunctionData({ abi, functionName: 'nameSession', args: [payload] }),
 }
 
 const events = parseAbi([
