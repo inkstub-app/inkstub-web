@@ -19,6 +19,7 @@ const abi = parseAbi([
   'struct Record { uint256 id; address owner; address writer; uint8 kind; uint8 status; int32 priority; uint64 ts; bytes payload; }',
   'function bookSize(address owner) view returns (uint256)',
   'function page(address owner, uint256 start, uint256 n) view returns (Record[])',
+  'function get(uint256 id) view returns (Record)',
   'function agentsOf(address owner) view returns (address[] list, bytes[] names)',
   'function sessionNamesOf(address owner) view returns (bytes[])',
   'function consentHash(address owner, address agent) view returns (bytes32)',
@@ -62,22 +63,72 @@ async function openJson(k: ContentKey, payload: Hex): Promise<Record<string, any
 const read = (functionName: string, args: unknown[]): Promise<any> =>
   client.readContract({ address: CONTRACT, abi, functionName: functionName as any, args: args as any })
 
-export async function readBook(k: ContentKey, owner: Hex): Promise<Row[]> {
-  const [size, named]: [bigint, Hex[]] = await Promise.all([read('bookSize', [owner]), read('sessionNamesOf', [owner])])
-  const starts: bigint[] = []
-  for (let s = 0n; s < size; s += PAGE) starts.push(s)
-  const pages = await Promise.all(starts.map((s) => read('page', [owner, s, PAGE])))
+// A record as stored on chain; the payload stays encrypted, also in the local cache.
+type Raw = { id: number; kind: number; status: number; priority: number; ts: number; payload: Hex }
+/** What this device keeps of one book: every record, the session names, and the block it is current to. */
+export type Book = { size: number; block: number; recs: Raw[]; names: Hex[] }
+
+const raw = (r: any): Raw => ({ id: Number(r.id), kind: r.kind, status: r.status, priority: r.priority, ts: Number(r.ts), payload: r.payload })
+
+async function readPages(owner: Hex, from: number, to: number): Promise<Raw[]> {
+  const starts: number[] = []
+  for (let s = from; s < to; s += Number(PAGE)) starts.push(s)
+  const pages = await Promise.all(starts.map((s) => read('page', [owner, BigInt(s), PAGE])))
+  return pages.flat().map(raw)
+}
+
+const namedEvent = toEventSelector('SessionNamed(address)')
+
+/**
+ * Brings a book up to date. With nothing cached it reads the whole book; otherwise it reads only
+ * the records added since, and re-reads the ones that events say were voted, closed or erased.
+ * Returns null when nothing changed.
+ */
+export async function syncBook(owner: Hex, have: Book | null): Promise<Book | null> {
+  const block = Number(await client.getBlockNumber())
+  if (!have) {
+    const [size, names]: [bigint, Hex[]] = await Promise.all([read('bookSize', [owner]), read('sessionNamesOf', [owner])])
+    return { size: Number(size), block, recs: await readPages(owner, 0, Number(size)), names: [...names] }
+  }
+  if (block <= have.block) return null
+  const me = pad(owner).toLowerCase()
+  const logs: any[] = await client.request({
+    method: 'eth_getLogs',
+    params: [{ address: CONTRACT, fromBlock: toHex(have.block + 1), toBlock: toHex(block) }] as any,
+  })
+  const bookEvents = events.map((e) => toEventSelector(e))
+  const mine = logs.filter((l) => (bookEvents.includes(l.topics[0]) && l.topics[2]?.toLowerCase() === me) || (l.topics[0] === namedEvent && l.topics[1]?.toLowerCase() === me))
+  if (mine.length === 0) return { ...have, block }
+  const [size, names]: [bigint, Hex[]] = await Promise.all([
+    read('bookSize', [owner]),
+    mine.some((l) => l.topics[0] === namedEvent) ? read('sessionNamesOf', [owner]) : Promise.resolve(have.names),
+  ])
+  const added = await readPages(owner, have.size, Number(size))
+  const known = new Set(have.recs.map((r) => r.id))
+  const touched = [...new Set(mine.filter((l) => l.topics[0] !== namedEvent).map((l) => Number(BigInt(l.topics[1]))))].filter((id) => known.has(id))
+  const fresh = new Map((await Promise.all(touched.map((id) => read('get', [BigInt(id)])))).map((r) => [Number(r.id), raw(r)]))
+  return { size: Number(size), block, recs: [...have.recs.map((r) => fresh.get(r.id) ?? r), ...added], names: [...names] }
+}
+
+// Decrypting is cheap, but a long book is decrypted on every change: remember each payload's result.
+const opened = new Map<string, Record<string, any> | null>()
+async function openOnce(k: ContentKey, payload: Hex) {
+  if (!opened.has(payload)) opened.set(payload, await openJson(k, payload))
+  return opened.get(payload)!
+}
+
+export async function decodeBook(k: ContentKey, b: Book): Promise<Row[]> {
   const names = new Map<string, string>()
-  for (const p of named) {
-    const d = await openJson(k, p)
+  for (const p of b.names) {
+    const d = await openOnce(k, p)
     if (d?.session) names.set(d.session, d.name)
   }
   const rows = await Promise.all(
-    pages.flat().filter((r: any) => r.payload !== '0x').map(async (r: any): Promise<Row> => {
-      const d = (await openJson(k, r.payload)) ?? { title: LOCKED }
+    b.recs.filter((r) => r.payload !== '0x').map(async (r): Promise<Row> => {
+      const d = (await openOnce(k, r.payload)) ?? { title: LOCKED }
       return {
-        id: Number(r.id),
-        ts: new Date(Number(r.ts) * 1000).toISOString(),
+        id: r.id,
+        ts: new Date(r.ts * 1000).toISOString(),
         kind: KINDS[r.kind],
         status: STATUSES[r.status],
         priority: r.priority,
@@ -93,6 +144,35 @@ export async function readBook(k: ContentKey, owner: Hex): Promise<Row[]> {
     }),
   )
   return rows.sort((a, b) => b.ts.localeCompare(a.ts))
+}
+
+// The local cache: IndexedDB, one entry per book.
+const db = () =>
+  new Promise<IDBDatabase>((ok, fail) => {
+    const r = indexedDB.open('inkstub', 1)
+    r.onupgradeneeded = () => r.result.createObjectStore('books')
+    r.onsuccess = () => ok(r.result)
+    r.onerror = () => fail(r.error)
+  })
+const bookKey = (owner: Hex) => `${CONTRACT}:${owner.toLowerCase()}`
+export async function loadCached(owner: Hex): Promise<Book | null> {
+  try {
+    const d = await db()
+    return await new Promise((ok) => {
+      const r = d.transaction('books').objectStore('books').get(bookKey(owner))
+      r.onsuccess = () => ok(r.result ?? null)
+      r.onerror = () => ok(null)
+    })
+  } catch {
+    return null
+  }
+}
+export async function saveCached(owner: Hex, b: Book) {
+  try {
+    ;(await db()).transaction('books', 'readwrite').objectStore('books').put(b, bookKey(owner))
+  } catch {
+    // no cache on this device; it still works, just reads more
+  }
 }
 
 const openAgents = (k: ContentKey, list: Hex[], names: Hex[]): Promise<Agent[]> =>
@@ -127,29 +207,6 @@ const events = parseAbi([
   'event Voted(uint256 indexed id, address indexed owner, int32 priority)',
   'event ContentReplaced(uint256 indexed id, address indexed owner)',
 ])
-/** Calls onChange whenever a new block touches this owner's book. Returns a stop function. */
-export function watchBook(owner: Hex, onChange: () => void): () => void {
-  const me = pad(owner).toLowerCase()
-  let last: bigint | null = null
-  const tick = async () => {
-    try {
-      const n = await client.getBlockNumber()
-      if (last === null || n <= last) return void (last ??= n)
-      const logs: any[] = await client.request({
-        method: 'eth_getLogs',
-        params: [{ address: CONTRACT, fromBlock: toHex(last + 1n), toBlock: toHex(n) }] as any,
-      })
-      last = n
-      if (logs.some((l) => l.topics.slice(1).some((t: string) => t.toLowerCase() === me))) onChange()
-    } catch {
-      // try again next tick
-    }
-  }
-  tick()
-  const t = setInterval(tick, 4000)
-  return () => clearInterval(t)
-}
-
 export type Tx = { hash: Hex; what: string; at: string }
 
 /** Every transaction that touched one record, oldest first. */
