@@ -127,6 +127,29 @@ const events = parseAbi([
   'event Voted(uint256 indexed id, address indexed owner, int32 priority)',
   'event ContentReplaced(uint256 indexed id, address indexed owner)',
 ])
+/** Calls onChange whenever a new block touches this owner's book. Returns a stop function. */
+export function watchBook(owner: Hex, onChange: () => void): () => void {
+  const me = pad(owner).toLowerCase()
+  let last: bigint | null = null
+  const tick = async () => {
+    try {
+      const n = await client.getBlockNumber()
+      if (last === null || n <= last) return void (last ??= n)
+      const logs: any[] = await client.request({
+        method: 'eth_getLogs',
+        params: [{ address: CONTRACT, fromBlock: toHex(last + 1n), toBlock: toHex(n) }] as any,
+      })
+      last = n
+      if (logs.some((l) => l.topics.slice(1).some((t: string) => t.toLowerCase() === me))) onChange()
+    } catch {
+      // try again next tick
+    }
+  }
+  tick()
+  const t = setInterval(tick, 4000)
+  return () => clearInterval(t)
+}
+
 export type Tx = { hash: Hex; what: string; at: string }
 
 /** Every transaction that touched one record, oldest first. */
