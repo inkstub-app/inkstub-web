@@ -3,7 +3,7 @@ import { closestCenter, DndContext, MouseSensor, TouchSensor, useSensor, useSens
 import { arrayMove, rectSortingStrategy, SortableContext, useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { toHex, type Hex, type TransactionReceipt } from 'viem'
-import { call, history, readBook, SCAN, watchBook, type Row, type Tx } from './chain'
+import { call, decodeBook, history, loadCached, saveCached, SCAN, syncBook, type Book, type Row, type Tx } from './chain'
 import { encrypt, type ContentKey } from './crypto'
 
 const KINDS: Record<string, [string, string]> = {
@@ -34,6 +34,9 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [kind, setKind] = useState('all')
   const [removed, setRemoved] = useState(false)
   const [newest, setNewest] = useState(false)
+  // Draw the list in pieces of 50; the next piece when the end scrolls into view.
+  const [limit, setLimit] = useState(50)
+  const end = useRef<HTMLDivElement>(null)
   const [more, setMore] = useState<Record<string, boolean>>({})
   // The owner's drag order per filter row, kept on this device.
   const orderKey = `inkstub:order:${owner}`
@@ -43,10 +46,44 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
   const [voteErr, setVoteErr] = useState('')
   const [toast, setToast] = useState<{ row: Row; prev: number } | null>(null)
 
+  // Show what this device already has, then keep it current: every 4s, read only what changed.
   useEffect(() => {
-    const load = () => readBook(ck, owner).then(setRows, (e) => setErr(String(e.message || e)))
-    load()
-    return watchBook(owner, load)
+    let book: Book | null = null
+    let busy = false
+    let stopped = false
+    const show = async (b: Book) => {
+      const r = await decodeBook(ck, b)
+      if (!stopped) setRows(r)
+    }
+    const tick = async () => {
+      if (busy) return
+      busy = true
+      try {
+        const next = await syncBook(owner, book)
+        if (next) {
+          const changed = !book || next.recs !== book.recs || next.names !== book.names
+          book = next
+          if (changed) await show(book)
+          saveCached(owner, book)
+        }
+      } catch (e) {
+        if (!book) setErr(String((e as Error).message || e))
+      } finally {
+        busy = false
+      }
+    }
+    const t = setInterval(tick, 4000)
+    loadCached(owner).then(async (c) => {
+      if (c && !book) {
+        book = c
+        await show(c)
+      }
+      tick()
+    })
+    return () => {
+      stopped = true
+      clearInterval(t)
+    }
   }, [owner, ck])
 
   const base = useMemo(() => (rows || []).filter((r) => (removed ? prio(r) < 0 : prio(r) >= 0)), [rows, removed])
@@ -65,6 +102,15 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
         Number(closedTodo(a)) - Number(closedTodo(b)) || prio(b) - prio(a) || order.get(a.id)! - order.get(b.id)!,
     )
   }, [base, kind, src, newest])
+
+  useEffect(() => setLimit(50), [kind, src, removed, newest])
+  useEffect(() => {
+    const el = end.current
+    if (!el) return
+    const o = new IntersectionObserver((es) => es[0].isIntersecting && setLimit((n) => n + 50), { rootMargin: '400px' })
+    o.observe(el)
+    return () => o.disconnect()
+  }, [shown, limit])
 
   const setPrio = (id: number, p: number) => setRows((rs) => rs!.map((x) => (x.id === id ? { ...x, priority: p } : x)))
 
@@ -211,7 +257,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
         </div>
       )}
       {shown.length === 0 && <p className="muted">没有记录。</p>}
-      {shown.map((r) => (
+      {shown.slice(0, limit).map((r) => (
         <Card
           key={r.id}
           r={r}
@@ -223,6 +269,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
           }}
         />
       ))}
+      {shown.length > limit && <div ref={end} className="muted small">加载中…</div>}
       {toast && (
         <div className="toast">
           #{toast.row.id} 已进垃圾桶 <button onClick={undo}>撤销</button>
