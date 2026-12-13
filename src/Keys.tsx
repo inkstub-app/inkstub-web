@@ -57,9 +57,9 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
   const command = (key: string, content: string) =>
     [
       `mkdir -p ~/.config/agent-memory ~/.claude/skills && ${file('agent_key', key)} && ${file('content_key', content)}`,
-      'python3 -m pip install --user -q eth-account',
-      'git clone -q https://github.com/inkstub-app/inkstub-skills ~/gitlocal/inkstub-skills',
-      'ln -s ~/gitlocal/inkstub-skills/agent-memory ~/.claude/skills/agent-memory',
+      'python3 -m pip install --user -q eth-account cryptography 2>/dev/null || python3 -m pip install --user -q --break-system-packages eth-account cryptography',
+      '[ -d ~/.claude/inkstub-skills ] || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
+      '[ -e ~/.claude/skills/agent-memory ] || ln -s ~/.claude/inkstub-skills/agent-memory ~/.claude/skills/agent-memory',
     ].join('\n')
   const mask = (key: string) => `${key.slice(0, 8)}${'•'.repeat(12)}${key.slice(-4)}`
   const copy = (text: string, what: string) => navigator.clipboard.writeText(text).then(() => setCopied(what))
@@ -76,7 +76,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
       {fresh && (
         <div className="fresh">
           <p><b>「{fresh.name}」的 agent 密钥只显示这一次，请现在复制保存。</b></p>
-          <p className="muted">在 agent 所在的机器上，把这段命令整个粘贴到终端运行（页面上遮住了密钥，复制的是完整的）：</p>
+          <p className="muted">在 agent 所在的机器上，把这段命令整个粘贴到终端运行（页面上遮住了密钥，复制的是完整的）。Mac、Linux 直接用；Windows 请在 Git Bash 或 WSL 里运行。</p>
           <pre>{command(mask(fresh.key), mask(ck.raw))}</pre>
           <div className="bar">
             <button onClick={() => copy(command(fresh.key, ck.raw), 'cmd')}>{copied ? '已复制' : '复制命令'}</button>
