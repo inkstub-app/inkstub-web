@@ -118,7 +118,7 @@ export default function App() {
               <li><b>看</b><span>在手机上翻，▲ 把要紧的顶上去，▼ 把不要的沉下去。</span></li>
             </ul>
             <button className="primary big" onClick={login}>用 Google 登录</button>
-            <p className="muted small">免费。<a href="/privacy.html">隐私说明</a> · <a href="https://github.com/inkstub-app">开源代码</a></p>
+            <p className="muted small">免费，不用注册别的，Google 账号登录就行。</p>
           </div>
           <img className="demo" src="/intro.gif" alt="agent 记笔记、加密上链、你在手机上看" width="480" height="270" />
         </section>
@@ -135,7 +135,7 @@ export default function App() {
           <Keys owner={wallet!.address as Hex} send={send} ck={ck} />
         )
       )}
-      {authenticated && <footer><a href="/privacy.html">隐私说明</a></footer>}
+      <footer><a href="/privacy.html">隐私说明</a> · <a href="https://github.com/inkstub-app">开源代码</a></footer>
     </main>
   )
 }
