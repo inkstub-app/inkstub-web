@@ -87,7 +87,11 @@ export default function App() {
       <header>
         <div className="left">
           {authenticated && tab === 'records' && (
-            <button className="icon" aria-label="筛选" title="筛选" onClick={() => setFilters(!filters)}>☰</button>
+            <button className={filters ? 'icon on' : 'icon'} aria-label="筛选" title="筛选" onClick={() => setFilters(!filters)}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+                <path d="M4 7h16M7 12h10M10 17h4" />
+              </svg>
+            </button>
           )}
           <h1>
             <button className="title" onClick={() => setTab('records')}>
