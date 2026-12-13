@@ -9,6 +9,8 @@ import Keys from './Keys'
 
 export default function App() {
   const { ready, authenticated, login, logout, user, getAccessToken } = usePrivy()
+  const [menu, setMenu] = useState(false)
+  const email = user?.google?.email ?? user?.email?.address ?? ''
   const [tab, setTab] = useState<'records' | 'keys'>('records')
   const [filters, setFilters] = useState(false)
   const { wallets } = useWallets()
@@ -94,15 +96,26 @@ export default function App() {
           </h1>
         </div>
         {authenticated && (
-          <span className="who">
-            <button className={tab === 'keys' ? 'chip on' : 'chip'} onClick={() => setTab(tab === 'keys' ? 'records' : 'keys')}>密钥</button>
-            {wallet && (
-              <a className="chip" href={`${SCAN}/address/${wallet.address}`} target="_blank" rel="noreferrer" title="在链浏览器里看这个钱包">
-                {balance == null ? '…' : Number(formatEther(balance)).toFixed(2)} INKSTUB
-              </a>
+          <div className="account">
+            <button className={menu ? 'avatar on' : 'avatar'} aria-label="账户" onClick={() => setMenu(!menu)}>
+              {(email || '?').slice(0, 1).toUpperCase()}
+            </button>
+            {menu && (
+              <>
+                <div className="scrim" onClick={() => setMenu(false)} />
+                <div className="menu" onClick={() => setMenu(false)}>
+                  <div className="muted small">{email}</div>
+                  <button onClick={() => setTab('keys')}>agent 密钥</button>
+                  {wallet && (
+                    <a href={`${SCAN}/address/${wallet.address}`} target="_blank" rel="noreferrer">
+                      钱包余额 {balance == null ? '…' : Number(formatEther(balance)).toFixed(2)} INKSTUB
+                    </a>
+                  )}
+                  <button onClick={logout}>退出</button>
+                </div>
+              </>
             )}
-            <span className="email">{user?.google?.email ?? user?.email?.address}</span> <button onClick={logout}>退出</button>
-          </span>
+          </div>
         )}
       </header>
       {!ready ? (
