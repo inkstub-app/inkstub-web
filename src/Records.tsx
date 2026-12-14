@@ -96,7 +96,7 @@ export default function Records({ owner, send, open, ck, onSetup }: { owner: Hex
         SOURCES.every(([k]) => src[k] === 'all' || srcValue(r, k) === src[k]),
     )
     const order = new Map(list.map((r, i) => [r.id, i]))
-    if (newest) return list
+    if (newest) return kind === 'todo' ? list.sort((a, b) => Number(closedTodo(a)) - Number(closedTodo(b)) || order.get(a.id)! - order.get(b.id)!) : list
     return list.sort(
       (a, b) =>
         Number(closedTodo(a)) - Number(closedTodo(b)) || prio(b) - prio(a) || order.get(a.id)! - order.get(b.id)!,
