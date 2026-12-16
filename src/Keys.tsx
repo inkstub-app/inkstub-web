@@ -66,7 +66,7 @@ export default function Keys({ owner, send, ck }: { owner: Hex; send: Send; ck: 
   const file = (name: string, value: string) =>
     `printf '%s' '${value}' > ~/.config/inkstub/${name} && chmod 600 ~/.config/inkstub/${name}`
   const install = (target: string) => [
-    'git -C ~/.claude/inkstub-skills pull -q 2>/dev/null || git clone -q https://github.com/inkstub-app/inkstub-skills ~/.claude/inkstub-skills',
+    'mkdir -p ~/.claude/inkstub-skills && curl -fsSL https://github.com/inkstub-app/inkstub-skills/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 -C ~/.claude/inkstub-skills',
     `python3 ~/.claude/inkstub-skills/inkstub/scripts/install.py ${target}`,
   ]
   const command = (key: string, content: string, target: string) =>
