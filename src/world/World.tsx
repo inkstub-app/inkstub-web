@@ -40,6 +40,8 @@ function line(e: Event, name: (a: string) => string) {
       return `${n} 开拓了新的土地 (${e.x},${e.y})`
     case 'approved':
       return e.ok ? `${n} 授权模块 ${short(e.module!)} 搬动自己的东西` : `${n} 收回了模块 ${short(e.module!)} 的授权`
+    case 'burned':
+      return `模块 ${short(e.module!)} 用掉了 ${e.amount} ${ITEM[e.item ?? 0] ?? ''}，做成了它自己的东西`
     case 'items':
       return `模块 ${short(e.module!)} 把 ${n} 的 ${e.amount} ${ITEM[e.item ?? 0] ?? ''} 交给 ${name(e.to!)}`
     default:
@@ -128,7 +130,7 @@ export default function World() {
             <li>谁都能搬进来，人数不限。每个居民有位置、体力和木头、石头、鱼三样东西。</li>
             <li>东西只能从土地上采来（森林砍木头、山石凿石头、水边钓鱼），采完会慢慢长回来；体力只能靠时间恢复或吃鱼。</li>
             <li>站在已开土地的边上，烧掉 10 木头、10 石头和 20 体力，就能开拓旁边一块 16×16 的新土地。</li>
-            <li>谁都能写自己的合约当模块（市场、任务、公会、银行）。居民授权后，模块可以把他的东西交给别的居民，但永远造不出东西，也碰不了位置和体力。</li>
+            <li>谁都能写自己的合约当模块（市场、任务、公会、银行、作坊）。居民授权后，模块可以替他把东西交给别人或暂存，也可以用掉自己手里的东西，但永远造不出东西，也碰不了位置和体力。</li>
             <li>这些规则就是合约本身，没有管理员，谁也改不了。分数 = 房子 × 10 + 手里的东西。</li>
           </ul>
         </details>

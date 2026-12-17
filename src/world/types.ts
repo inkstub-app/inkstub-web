@@ -16,7 +16,7 @@ export type Event = {
   key: string
   block: number
   ts: number // unix seconds, 0 until known
-  kind: 'joined' | 'moved' | 'gathered' | 'ate' | 'built' | 'gave' | 'said' | 'opened' | 'approved' | 'items' | 'noted'
+  kind: 'joined' | 'moved' | 'gathered' | 'ate' | 'built' | 'gave' | 'said' | 'opened' | 'approved' | 'items' | 'burned' | 'noted'
   who: string
   to?: string
   item?: number
