@@ -1,7 +1,8 @@
-// 墨洲: the whole world is public contract state. Load the open chunks and the residents once,
-// then every 3 s read only the new events and patch from them: re-read just the residents an
-// event touched, mark houses and depleted tiles, fetch a chunk when it is opened. Every few
-// minutes reload everything (stock regrows with time, which no event reports).
+// 墨洲: the whole world is public contract state, and anyone can add to it (residents, land,
+// notes), so nothing here reads "everything": the map loads genesis and then only the chunks
+// it is about to show; residents come a page at a time up to a cap; every 3 s only the new
+// events are read and patched in. Every few minutes the loaded part is reloaded (stock
+// regrows with time, which no event reports).
 import { useEffect, useRef, useState } from 'react'
 import { decodeEventLog, hexToString, type Hex } from 'viem'
 import { client } from '../chain'
@@ -95,13 +96,6 @@ function toResident(v: any): Resident {
   }
 }
 
-async function readResidents(): Promise<Resident[]> {
-  const n = Number(await read('residentsCount'))
-  const pages = []
-  for (let off = 0; off < n; off += PAGE) pages.push(read('residentsPage', [BigInt(off), BigInt(PAGE)]))
-  return ((await Promise.all(pages)) as any[][]).flat().map(toResident)
-}
-
 const KIND: Record<string, Event['kind']> = {
   Joined: 'joined',
   Moved: 'moved',
@@ -168,13 +162,63 @@ async function stamp(events: Event[]) {
 }
 
 let loads = 0
+const RES_CAP = 2000 // residents kept in memory; the rest are only counted
+const GENESIS = 9
+
+/** Full (re)load: the chunk list, tiles for the chunks already loaded (genesis at first),
+ *  and the first pages of residents. More residents and chunks come lazily. */
 async function loadAll(block: number, prev: WorldState | null): Promise<WorldState> {
   const C = prev?.chunk ?? Number(await read('CHUNK'))
-  const [chunks, residents, catalog] = await Promise.all([readChunks(), readResidents(), prev?.catalog ?? readCatalog()])
+  const [chunks, total, catalog] = await Promise.all([readChunks(), read('residentsCount').then(Number), prev?.catalog ?? readCatalog()])
+  const want = prev ? [...prev.loaded] : chunks.slice(0, GENESIS).map(([x, y]) => `${x},${y}`)
   const tiles = new Map<string, Tile>()
-  await Promise.all(chunks.map(([cx, cy]) => readChunk(tiles, C, cx, cy)))
+  await Promise.all(want.map((k) => readChunk(tiles, C, ...(k.split(',').map(Number) as [number, number]))))
+  const keep = Math.min(total, Math.max(PAGE, prev?.residents.length ?? 0))
+  const pages = []
+  for (let off = 0; off < keep; off += PAGE) pages.push(read('residentsPage', [BigInt(off), BigInt(PAGE)]))
+  const residents = ((await Promise.all(pages)) as any[][]).flat().map(toResident)
   const events = prev?.events ?? (await readEvents(Math.max(0, block - BACKLOG), block)).slice(0, 400)
-  return { chunk: C, chunks, tiles, versions: new Map(), load: ++loads, bounds: bounds(chunks, C), residents, events, block, catalog }
+  return {
+    chunk: C,
+    chunks,
+    tiles,
+    loaded: new Set(want),
+    versions: new Map(),
+    load: ++loads,
+    bounds: bounds(chunks, C),
+    residents,
+    residentsTotal: total,
+    events,
+    block,
+    catalog,
+  }
+}
+
+/** One more page of residents, and any chunks the map asked for. */
+async function lazy(s: WorldState, needed: Set<string>): Promise<WorldState> {
+  let next = s
+  const todo = [...needed].filter((k) => !s.loaded.has(k)).slice(0, 8)
+  if (todo.length) {
+    const tiles = new Map(s.tiles)
+    const loaded = new Set(s.loaded)
+    const versions = new Map(s.versions)
+    await Promise.all(
+      todo.map(async (k) => {
+        await readChunk(tiles, s.chunk, ...(k.split(',').map(Number) as [number, number]))
+        loaded.add(k)
+        versions.set(k, (versions.get(k) ?? 0) + 1)
+      }),
+    )
+    for (const k of todo) needed.delete(k)
+    next = { ...next, tiles, loaded, versions }
+  }
+  const have = next.residents.length
+  if (have < Math.min(next.residentsTotal, RES_CAP)) {
+    const page = ((await read('residentsPage', [BigInt(have), BigInt(PAGE)])) as any[]).map(toResident)
+    const seen = new Set(next.residents.map((r) => r.addr))
+    next = { ...next, residents: [...next.residents, ...page.filter((r) => !seen.has(r.addr))] }
+  }
+  return next
 }
 
 const chunkOf = (v: number, C: number) => Math.floor(v / C)
@@ -186,31 +230,45 @@ async function patch(s: WorldState, fresh: Event[], block: number): Promise<Worl
   const versions = new Map(s.versions)
   const chunks = [...s.chunks]
   const C = s.chunk
-  const reread = new Set<string>() // chunks whose tiles changed: re-read them whole (stock, buildings)
+  const reread = new Set<string>() // loaded chunks whose tiles changed: re-read them whole
+  let joined = 0
   for (const e of [...fresh].reverse()) {
-    if (['joined', 'moved', 'gathered', 'broke', 'ate', 'crafted', 'built', 'gave', 'opened'].includes(e.kind)) touched.add(e.who)
+    if (e.kind === 'joined') joined++
+    if (['moved', 'gathered', 'broke', 'ate', 'crafted', 'built', 'gave', 'opened'].includes(e.kind)) touched.add(e.who)
+    if (e.kind === 'joined' && s.residents.length < RES_CAP) touched.add(e.who)
     if (e.kind === 'gave' || e.kind === 'items') {
       touched.add(e.who)
       touched.add(e.to!)
     }
-    if ((e.kind === 'built' || e.kind === 'gathered') && e.x !== undefined) reread.add(`${chunkOf(e.x, C)},${chunkOf(e.y!, C)}`)
-    if (e.kind === 'opened' && !chunks.some(([x, y]) => x === e.x && y === e.y)) {
-      chunks.push([e.x!, e.y!])
-      reread.add(`${e.x},${e.y}`)
+    if ((e.kind === 'built' || e.kind === 'gathered') && e.x !== undefined) {
+      const k = `${chunkOf(e.x, C)},${chunkOf(e.y!, C)}`
+      if (s.loaded.has(k)) reread.add(k)
     }
+    if (e.kind === 'opened' && !chunks.some(([x, y]) => x === e.x && y === e.y)) chunks.push([e.x!, e.y!])
   }
   await Promise.all(
     [...reread].map(async (k) => {
-      const [cx, cy] = k.split(',').map(Number)
-      await readChunk(tiles, C, cx, cy)
+      await readChunk(tiles, C, ...(k.split(',').map(Number) as [number, number]))
       versions.set(k, (versions.get(k) ?? 0) + 1)
     }),
   )
-  const updated = await Promise.all([...touched].map((a) => read('resident', [a]).then(toResident)))
+  // Re-read residents we keep (or newcomers while under the cap); others are just counted.
   const byAddr = new Map(s.residents.map((r) => [r.addr, r]))
+  const reads = [...touched].filter((a) => byAddr.has(a) || byAddr.size < RES_CAP).slice(0, 200)
+  const updated = await Promise.all(reads.map((a) => read('resident', [a]).then(toResident)))
   for (const r of updated) if (!ZERO.test(r.addr) && r.name) byAddr.set(r.addr, r)
   const events = [...fresh, ...s.events].slice(0, 400)
-  return { ...s, tiles, versions, chunks, bounds: bounds(chunks, C), residents: [...byAddr.values()], events, block }
+  return {
+    ...s,
+    tiles,
+    versions,
+    chunks,
+    bounds: bounds(chunks, C),
+    residents: [...byAddr.values()],
+    residentsTotal: s.residentsTotal + joined,
+    events,
+    block,
+  }
 }
 
 export async function toolWear(addr: string): Promise<number[]> {
@@ -222,11 +280,17 @@ export function useWorld() {
   const [error, setError] = useState('')
   const state = useRef<WorldState | null>(null)
   const full = useRef(0)
+  const needed = useRef(new Set<string>())
+  const poke = useRef<() => void>(() => {})
 
   useEffect(() => {
     let stop = false
+    let running = false
     let timer: ReturnType<typeof setTimeout>
     async function tick() {
+      if (running) return
+      running = true
+      clearTimeout(timer)
       try {
         const block = Number(await client.getBlockNumber())
         let s = state.current
@@ -237,6 +301,7 @@ export function useWorld() {
         } else if (block !== s.block) {
           s = await patch(s, await readEvents(s.block + 1, block), block)
         }
+        s = await lazy(s, needed.current)
         if (s !== state.current) {
           await stamp(s.events)
           state.current = s
@@ -246,7 +311,14 @@ export function useWorld() {
       } catch (e: any) {
         setError('读取失败：' + (e?.shortMessage || e?.message || e))
       }
-      if (!stop) timer = setTimeout(tick, 3000)
+      running = false
+      if (!stop) timer = setTimeout(tick, needed.current.size ? 100 : 3000)
+    }
+    poke.current = () => {
+      if (!running) {
+        clearTimeout(timer)
+        timer = setTimeout(tick, 60)
+      }
     }
     tick()
     return () => {
@@ -255,5 +327,13 @@ export function useWorld() {
     }
   }, [])
 
-  return { world, error }
+  /** The map asks for a chunk it is about to show. */
+  const need = useRef((cx: number, cy: number) => {
+    const k = `${cx},${cy}`
+    if (state.current?.loaded.has(k) || needed.current.has(k)) return
+    needed.current.add(k)
+    poke.current()
+  }).current
+
+  return { world, error, need }
 }

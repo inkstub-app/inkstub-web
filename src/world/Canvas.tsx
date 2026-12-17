@@ -10,6 +10,8 @@ export type MapModel = {
   bounds: { x0: number; y0: number; x1: number; y1: number }
   at: (x: number, y: number) => ArtTile | undefined
   version: (cx: number, cy: number) => string // changes when a chunk's tiles change
+  loaded: (cx: number, cy: number) => boolean
+  need: (cx: number, cy: number) => void // ask for a chunk's tiles
   residents: { addr: string; name: string; x: number; y: number }[]
   fresh: [number, number][] // chunks opened recently: outlined
 }
@@ -84,7 +86,14 @@ export default function MapCanvas({ model, picked, onPick }: { model: MapModel |
       for (const [cx, cy] of m.chunks) {
         const x0 = cx * C
         const y0 = cy * C
+        const near = !(x0 + 2 * C < wx0 || y0 + 2 * C < wy0 || x0 - C > wx1 || y0 - C > wy1)
+        if (near && !m.loaded(cx, cy)) m.need(cx, cy) // the view plus one chunk around it
         if (x0 + C < wx0 || y0 + C < wy0 || x0 > wx1 || y0 > wy1) continue
+        if (!m.loaded(cx, cy)) {
+          g.fillStyle = '#E9E2D2'
+          g.fillRect((x0 - wx0) * cell, (y0 - wy0) * cell, C * cell, C * cell)
+          continue
+        }
         const key = `${cell}:${dpr}:${m.version(cx, cy)}`
         let hit = cache.current.get(`${cx},${cy}`)
         if (!hit || hit.key !== key) {
@@ -99,6 +108,18 @@ export default function MapCanvas({ model, picked, onPick }: { model: MapModel |
           }
       }
       ripples(g, seen, cell, wx0, wy0, now)
+      // an old map's frame: a heavy ink line and a fine one inside it
+      {
+        const fx = (bounds.x0 - wx0) * cell
+        const fy = (bounds.y0 - wy0) * cell
+        const fw = (bounds.x1 - bounds.x0) * cell
+        const fh = (bounds.y1 - bounds.y0) * cell
+        g.strokeStyle = INK
+        g.lineWidth = 3
+        g.strokeRect(fx + 1.5, fy + 1.5, fw - 3, fh - 3)
+        g.lineWidth = 0.8
+        g.strokeRect(fx + 6, fy + 6, fw - 12, fh - 12)
+      }
       // newly opened land: a red dashed brush outline
       g.setLineDash([Math.max(4, cell), Math.max(3, cell / 2)])
       g.strokeStyle = '#C8402F'

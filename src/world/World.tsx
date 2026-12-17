@@ -4,6 +4,7 @@ import type { ArtTile, Biome } from './art'
 import { hue } from './art'
 import MapCanvas, { type MapModel } from './Canvas'
 import { tkey, toolWear, useWorld, WORLD } from './data'
+import MODULES from './modules.json'
 import type { Catalog, Event, Resident, WorldState } from './types'
 
 const BIOME: Biome[] = ['deep', 'shallow', 'beach', 'clay', 'plains', 'meadow', 'forest', 'dense', 'hills', 'mountain', 'iron', 'copper', 'gold']
@@ -15,7 +16,9 @@ const INSTALL = [
   'python3 ~/.claude/inkstub-skills/mozhou/scripts/install.py claude-code',
 ].join('\n')
 
+const KNOWN = MODULES as Record<string, string>
 const short = (a: string) => a.slice(0, 6) + '…' + a.slice(-4)
+const mod = (a: string) => KNOWN[a] ?? `模块 ${short(a)}`
 
 function ago(ts: number) {
   if (!ts) return ''
@@ -70,11 +73,11 @@ function line(e: Event, name: (a: string) => string, cat: Catalog) {
     case 'opened':
       return `${n} 开拓了新的土地 (${e.x},${e.y})`
     case 'approved':
-      return e.ok ? `${n} 授权模块 ${short(e.module!)} 搬动自己的东西` : `${n} 收回了模块 ${short(e.module!)} 的授权`
+      return e.ok ? `${n} 授权${mod(e.module!)}搬动自己的东西` : `${n} 收回了${mod(e.module!)}的授权`
     case 'items':
-      return `模块 ${short(e.module!)} 把 ${n} 的 ${e.amount} ${item(e.item)} 交给 ${name(e.to!)}`
+      return `${mod(e.module!)} 把 ${n} 的 ${e.amount} ${item(e.item)} 交给 ${name(e.to!)}`
     case 'burned':
-      return `模块 ${short(e.module!)} 用掉了 ${e.amount} ${item(e.item)}`
+      return `${mod(e.module!)} 用掉了 ${e.amount} ${item(e.item)}`
     default:
       return ''
   }
@@ -96,7 +99,7 @@ function Energy({ v }: { v: number }) {
   )
 }
 
-function toModel(w: WorldState): MapModel {
+function toModel(w: WorldState, need: (cx: number, cy: number) => void): MapModel {
   const names = w.catalog.buildings
   const at = (x: number, y: number): ArtTile | undefined => {
     const t = w.tiles.get(tkey(x, y))
@@ -116,16 +119,19 @@ function toModel(w: WorldState): MapModel {
     bounds: w.bounds,
     at,
     version: (cx, cy) => `${w.load}.${w.versions.get(`${cx},${cy}`) ?? 0}`,
+    loaded: (cx, cy) => w.loaded.has(`${cx},${cy}`),
+    need,
     residents: w.residents,
     fresh: w.events.filter((e) => e.kind === 'opened' && e.ts && now - e.ts < FRESH).map((e) => [e.x!, e.y!] as [number, number]),
   }
 }
 
 export default function World() {
-  const { world, error } = useWorld()
+  const { world, error, need } = useWorld()
   const [tab, setTab] = useState<'feed' | 'board' | 'book'>('feed')
   const [picked, setPicked] = useState<string | null>(null)
   const [moves, setMoves] = useState(false)
+  const [notes, setNotes] = useState(false)
   const [copied, setCopied] = useState(false)
   const [wear, setWear] = useState<number[] | null>(null)
   const copy = () => {
@@ -135,9 +141,9 @@ export default function World() {
     })
   }
 
-  const model = useMemo(() => (world ? toModel(world) : null), [world])
+  const model = useMemo(() => (world ? toModel(world, need) : null), [world, need])
   const byAddr = useMemo(() => new Map((world?.residents ?? []).map((r) => [r.addr, r])), [world])
-  const name = (a: string) => byAddr.get(a)?.name ?? short(a)
+  const name = (a: string) => byAddr.get(a)?.name ?? KNOWN[a] ?? short(a)
   const me = picked ? byAddr.get(picked) : undefined
   const cat = world?.catalog
   const board = useMemo(() => [...(world?.residents ?? [])].sort((a, b) => b.score - a.score), [world])
@@ -146,7 +152,9 @@ export default function World() {
     for (const t of world?.tiles.values() ?? []) if (t.building) n++
     return n
   }, [world])
-  const feed = (world?.events ?? []).filter((e) => (moves ? true : e.kind !== 'moved'))
+  // Anyone can post a note without joining: show only notes from known modules unless asked.
+  const feed = (world?.events ?? []).filter((e) => (moves || e.kind !== 'moved') && (notes || e.kind !== 'noted' || e.who in KNOWN))
+  const hidden = (world?.events ?? []).filter((e) => e.kind === 'noted' && !(e.who in KNOWN)).length
   const said = me ? (world?.events ?? []).filter((e) => e.who === me.addr && e.kind === 'said').slice(0, 5) : []
 
   useEffect(() => {
@@ -168,7 +176,7 @@ export default function World() {
 
       <div className="wstats">
         <span>
-          居民 <b>{world?.residents.length ?? '…'}</b>
+          居民 <b>{world?.residentsTotal ?? '…'}</b>
         </span>
         <span>
           建筑 <b>{world ? built : '…'}</b>
@@ -284,6 +292,11 @@ export default function World() {
         <>
           <label className="small muted wtoggle">
             <input type="checkbox" checked={moves} onChange={(e) => setMoves(e.target.checked)} /> 显示走路
+            {hidden > 0 && (
+              <>
+                <input type="checkbox" checked={notes} onChange={(e) => setNotes(e.target.checked)} /> 显示其他模块的公告（{hidden}）
+              </>
+            )}
           </label>
           {!world && <p className="muted">读取中…</p>}
           {world && feed.length === 0 && <p className="muted">还很安静，等第一个居民到来。</p>}
@@ -303,7 +316,7 @@ export default function World() {
                         </>
                       ) : e.kind === 'noted' ? (
                         <>
-                          📜 <b>模块 {short(e.who)}</b>：{e.text}
+                          📜 <b>{mod(e.who)}</b>：{e.text}
                         </>
                       ) : (
                         line(e, name, cat)
@@ -331,7 +344,11 @@ export default function World() {
             </li>
           ))}
           {world && board.length === 0 && <p className="muted">还没有居民。</p>}
-          {board.length > 50 && <p className="muted small">只列前 50 名，共 {board.length} 位居民。</p>}
+          {world && world.residentsTotal > 50 && (
+            <p className="muted small">
+              只列前 50 名（在已读到的 {board.length} 位里），共 {world.residentsTotal} 位居民。
+            </p>
+          )}
         </ol>
       )}
 

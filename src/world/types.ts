@@ -53,11 +53,13 @@ export type Bounds = { x0: number; y0: number; x1: number; y1: number } // tiles
 export type WorldState = {
   chunk: number // tiles per chunk side (16)
   chunks: [number, number][] // open chunks, opening order
-  tiles: Map<string, Tile> // "x,y" → tile, open land only
+  tiles: Map<string, Tile> // "x,y" → tile, loaded chunks only
+  loaded: Set<string> // "cx,cy" of chunks whose tiles are loaded
   versions: Map<string, number> // "cx,cy" → bumps when that chunk's tiles change
   load: number // bumps on every full reload
   bounds: Bounds
-  residents: Resident[]
+  residents: Resident[] // the first pages (lazily, up to a cap)
+  residentsTotal: number
   events: Event[] // newest first
   block: number
   catalog: Catalog
