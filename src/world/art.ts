@@ -45,8 +45,9 @@ export const INK = '#2B2925'
 
 export function rand(x: number, y: number, k = 0) {
   // Small deterministic hash → [0,1).
-  let h = (x * 374761393 + y * 668265263 + k * 2147483647) | 0
-  h = Math.imul(h ^ (h >>> 13), 1274126177)
+  let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(k | 0, 1597334677)
+  h = Math.imul(h ^ (h >>> 15), 2246822519)
+  h = Math.imul(h ^ (h >>> 13), 3266489917)
   h ^= h >>> 16
   return (h >>> 0) / 4294967296
 }
@@ -77,8 +78,9 @@ export function drawChunk(
   const img = tg.createImageData(n, n)
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
-      const t = at(ox + i - 1, oy + j - 1)
-      const [r, gg, b] = WASH[t?.biome ?? 'closed']
+      // beyond this chunk's open neighbours, repeat the edge tile so nothing dark bleeds in
+      const t = at(ox + i - 1, oy + j - 1) ?? at(ox + Math.min(C - 1, Math.max(0, i - 1)), oy + Math.min(C - 1, Math.max(0, j - 1)))
+      const [r, gg, b] = WASH[t ? (isWater(t.biome) ? 'beach' : t.biome) : 'closed']
       const k = (j * n + i) * 4
       const v = (rand(ox + i, oy + j, 7) - 0.5) * 10 // a little unevenness in the wash
       img.data[k] = r + v
@@ -95,6 +97,7 @@ export function drawChunk(
   g.filter = 'none'
   g.save()
   g.scale(dpr, dpr)
+  water(g, C, cell, ox, oy, at)
   // 2. Paper grain.
   g.globalAlpha = 0.05
   g.fillStyle = INK
@@ -154,7 +157,7 @@ function detail(
   px: number,
   py: number,
   cell: number,
-  nb: (dx: number, dy: number) => ArtTile | undefined,
+  _nb: (dx: number, dy: number) => ArtTile | undefined,
 ) {
   const r = (k: number) => rand(x, y, k)
   const full = t.max ? Math.max(0, Math.min(1, t.stock / t.max)) : 1
@@ -297,31 +300,6 @@ function detail(
     }
     case 'shallow':
     case 'deep': {
-      // Foam: a short pale brush stroke where the water meets land.
-      if (cell >= 8)
-        for (const [dx, dy] of [
-          [0, -1],
-          [1, 0],
-          [0, 1],
-          [-1, 0],
-        ]) {
-          const o = nb(dx, dy)
-          if (!o || isWater(o.biome) || o.biome === 'closed' || r(dx * 5 + dy + 60) < 0.35) continue
-          const mx = px + cell / 2 + dx * cell * 0.36
-          const my = py + cell / 2 + dy * cell * 0.36
-          const len = cell * (0.12 + r(dx * 3 + dy + 40) * 0.2)
-          g.strokeStyle = 'rgba(255,255,255,.5)'
-          g.lineWidth = Math.max(0.6, cell * 0.05)
-          g.beginPath()
-          if (dy) {
-            g.moveTo(mx - len, my)
-            g.quadraticCurveTo(mx, my + dy * cell * 0.06, mx + len, my)
-          } else {
-            g.moveTo(mx, my - len)
-            g.quadraticCurveTo(mx + dx * cell * 0.06, my, mx, my + len)
-          }
-          g.stroke()
-        }
       if (t.biome === 'shallow' && full > 0 && cell >= 10 && r(3) < 0.25) {
         // a fish shadow
         g.fillStyle = 'rgba(50,70,80,.35)'
@@ -504,4 +482,191 @@ export function ripples(
     g.quadraticCurveTo(cx, cy - cell * 0.08, cx + cell * 0.18, cy)
     g.stroke()
   }
+}
+
+// ---------------------------------------------------------------- water
+
+/** A field over the chunk (+2 tiles around), sampled R times per tile: the tile mask blurred
+ *  once (so coasts are rounded) and interpolated between tile centres. */
+function field(C: number, ox: number, oy: number, R: number, inside: (x: number, y: number) => boolean) {
+  const B = 2
+  const n = C + 2 * B
+  const m = new Float32Array(n * n)
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) m[j * n + i] = inside(ox + i - B, oy + j - B) ? 1 : 0
+  const s = new Float32Array(n * n)
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      let v = m[j * n + i] * 4
+      let w = 4
+      for (const [dx, dy] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const a = i + dx
+        const b = j + dy
+        if (a < 0 || b < 0 || a >= n || b >= n) continue
+        v += m[b * n + a]
+        w += 1
+      }
+      s[j * n + i] = v / w
+    }
+  const P = C * R + 1
+  const f = new Float32Array(P * P)
+  for (let v = 0; v < P; v++)
+    for (let u = 0; u < P; u++) {
+      // point (u/R, v/R) in chunk tile units; tile centres sit at k + 0.5
+      const tx = u / R - 0.5 + B
+      const ty = v / R - 0.5 + B
+      const i = Math.floor(tx)
+      const j = Math.floor(ty)
+      const fx = tx - i
+      const fy = ty - j
+      const at = (a: number, b: number) => s[Math.min(n - 1, Math.max(0, b)) * n + Math.min(n - 1, Math.max(0, a))]
+      f[v * P + u] = (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy
+    }
+  return { f, P }
+}
+
+/** Marching squares at 0.5: the filled area as one path, and the contour as another. */
+function contour(f: Float32Array, P: number, step: number) {
+  const fill = new Path2D()
+  const line = new Path2D()
+  const T = 0.5
+  for (let v = 0; v < P - 1; v++)
+    for (let u = 0; u < P - 1; u++) {
+      const c = [f[v * P + u], f[v * P + u + 1], f[(v + 1) * P + u + 1], f[(v + 1) * P + u]] // tl tr br bl
+      const pts: [number, number][] = [
+        [u, v],
+        [u + 1, v],
+        [u + 1, v + 1],
+        [u, v + 1],
+      ]
+      const ins = c.map((x) => x >= T)
+      if (!ins.some(Boolean)) continue
+      if (ins.every(Boolean)) {
+        fill.rect(u * step, v * step, step, step)
+        continue
+      }
+      const poly: [number, number][] = []
+      const cross: [number, number][] = []
+      for (let k = 0; k < 4; k++) {
+        const k2 = (k + 1) % 4
+        if (ins[k]) poly.push(pts[k])
+        if (ins[k] !== ins[k2]) {
+          const t = (T - c[k]) / (c[k2] - c[k])
+          const q: [number, number] = [pts[k][0] + (pts[k2][0] - pts[k][0]) * t, pts[k][1] + (pts[k2][1] - pts[k][1]) * t]
+          poly.push(q)
+          cross.push(q)
+        }
+      }
+      fill.moveTo(poly[0][0] * step, poly[0][1] * step)
+      for (const q of poly.slice(1)) fill.lineTo(q[0] * step, q[1] * step)
+      fill.closePath()
+      for (let k = 0; k + 1 < cross.length; k += 2) {
+        line.moveTo(cross[k][0] * step, cross[k][1] * step)
+        line.lineTo(cross[k + 1][0] * step, cross[k + 1][1] * step)
+      }
+    }
+  return { fill, line }
+}
+
+function water(g: CanvasRenderingContext2D, C: number, cell: number, ox: number, oy: number, at: (x: number, y: number) => ArtTile | undefined) {
+  const R = cell >= 10 ? 4 : 3
+  const step = cell / R
+  const wetAt = (x: number, y: number) => {
+    const t = at(x, y)
+    return !!t && isWater(t.biome)
+  }
+  const wet = field(C, ox, oy, R, wetAt)
+  const w = contour(wet.f, wet.P, step)
+  // depth: bands of the deep-water field, darker inward (seamless across chunks, no blur)
+  const deep = field(C, ox, oy, R, (x, y) => at(x, y)?.biome === 'deep')
+  const bands = [0.15, 0.5, 0.85].map((t) => contour(deep.f.map((v) => v + 0.5 - t), deep.P, step))
+
+  // Rivers and other thin water: a brush line from tile centre to every wet neighbour (8-way).
+  const thin = new Path2D()
+  for (let j = -1; j <= C; j++)
+    for (let i = -1; i <= C; i++) {
+      const x = ox + i
+      const y = oy + j
+      if (!wetAt(x, y)) continue
+      const u = (i + 0.5) * R
+      const v = (j + 0.5) * R
+      if (u >= 0 && v >= 0 && u < wet.P && v < wet.P && wet.f[Math.round(v) * wet.P + Math.round(u)] > 0.75) continue // inside a lake
+      // rivers follow a contour and step diagonally, sometimes by a knight's move: join those too
+      for (const [dx, dy] of [
+        [1, 0],
+        [0, 1],
+        [1, 1],
+        [-1, 1],
+        [2, 1],
+        [1, 2],
+        [-1, 2],
+        [-2, 1],
+      ])
+        if (wetAt(x + dx, y + dy) && (Math.abs(dx) + Math.abs(dy) < 3 || (!wetAt(x + Math.sign(dx), y) && !wetAt(x, y + Math.sign(dy)) && !wetAt(x + Math.sign(dx), y + Math.sign(dy))))) {
+          thin.moveTo((i + 0.5) * cell, (j + 0.5) * cell)
+          thin.lineTo((i + 0.5 + dx) * cell, (j + 0.5 + dy) * cell)
+        }
+      thin.moveTo((i + 0.5) * cell, (j + 0.5) * cell)
+      thin.lineTo((i + 0.5) * cell + 0.01, (j + 0.5) * cell)
+      // a river's loose end: reach the nearest water up to 3 tiles away, across its banks
+      let around = 0
+      for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) if ((a || b) && wetAt(x + a, y + b)) around++
+      if (around <= 1) {
+        let best: [number, number] | null = null
+        for (let b = -3; b <= 3; b++)
+          for (let a = -3; a <= 3; a++) {
+            const d = Math.hypot(a, b)
+            if (d < 1.9 || d > 3.2 || !wetAt(x + a, y + b)) continue
+            let clear = true
+            for (let k = 1; k < 4; k++) {
+              const px = Math.round(x + (a * k) / 4)
+              const py = Math.round(y + (b * k) / 4)
+              if ((px !== x || py !== y) && (px !== x + a || py !== y + b) && wetAt(px, py)) clear = false
+            }
+            if (clear && (!best || d < Math.hypot(best[0], best[1]))) best = [a, b]
+          }
+        if (best) {
+          thin.moveTo((i + 0.5) * cell, (j + 0.5) * cell)
+          thin.lineTo((i + 0.5 + best[0]) * cell, (j + 0.5 + best[1]) * cell)
+        }
+      }
+    }
+  g.lineCap = 'round'
+  g.lineJoin = 'round'
+  g.strokeStyle = 'rgba(43,41,37,.75)'
+  g.lineWidth = cell * 0.62 + Math.max(1.6, cell * 0.16)
+  g.stroke(thin)
+  g.strokeStyle = 'rgb(150,186,198)'
+  g.lineWidth = cell * 0.62
+  g.stroke(thin)
+
+  g.save()
+  g.clip(w.fill)
+  g.fillStyle = 'rgb(150,186,198)'
+  g.fillRect(-cell, -cell, (C + 2) * cell, (C + 2) * cell)
+  const tones = ['rgba(112,150,170,.75)', 'rgba(86,124,148,.8)', 'rgba(66,100,126,.85)']
+  bands.forEach((b, k) => {
+    g.fillStyle = tones[k]
+    g.fill(b.fill)
+  })
+  // a soft pale band along the shore, inside the water
+  for (const [wd, al] of [
+    [1.2, 0.18],
+    [0.7, 0.28],
+    [0.35, 0.4],
+  ]) {
+    g.strokeStyle = `rgba(222,236,236,${al})`
+    g.lineWidth = Math.max(1, cell * wd)
+    g.stroke(w.line)
+  }
+  g.restore()
+  // the ink shoreline
+  g.strokeStyle = 'rgba(43,41,37,.78)'
+  g.lineWidth = Math.max(0.9, cell * 0.08)
+  g.stroke(w.line)
+  g.lineCap = 'butt'
 }
