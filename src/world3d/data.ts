@@ -12,7 +12,7 @@ import {
 } from 'viem'
 import { client } from '../chain'
 
-export const WORLD = '0x6EBe256a12ebd6288D0392621a2B7b45Ab05dd61' as const
+export const WORLD = '0xea78d44c8Fb712c3020545e88681F6c8F7A07a24' as const
 export const CHUNK_SIZE = 16
 export const POLL_MS = 5000
 
