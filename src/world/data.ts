@@ -91,6 +91,7 @@ const KIND: Record<string, Event['kind']> = {
   ModuleApproved: 'approved',
   ItemsMoved: 'items',
   Noted: 'noted',
+  ItemsBurned: 'burned',
 }
 
 async function readEvents(from: number, to: number): Promise<Event[]> {
@@ -115,6 +116,7 @@ async function readEvents(from: number, to: number): Promise<Event[]> {
     else if (kind === 'approved') Object.assign(e, { who: lower(a.resident), module: lower(a.module), ok: a.ok })
     else if (kind === 'items')
       Object.assign(e, { who: lower(a.from), to: lower(a.to), module: lower(a.module), item: Number(a.item), amount: Number(a.amount) })
+    else if (kind === 'burned') Object.assign(e, { who: lower(a.module), module: lower(a.module), item: Number(a.item), amount: Number(a.amount) })
     else if (kind === 'noted') Object.assign(e, { who: lower(a.module), module: lower(a.module), text: str(a.text) })
     else
       Object.assign(e, {
