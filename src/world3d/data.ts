@@ -96,6 +96,17 @@ function decodeCString(buf: Uint8Array): string {
   return new TextDecoder().decode(buf.subarray(0, end)).trim()
 }
 
+// DUST player names are ASCII; the 墨洲 residents register these tags
+const ZH_NAMES: Record<string, string> = {
+  QiaofuASong: '樵夫阿松',
+  YufuLaoHai: '渔夫老海',
+  ShangrenXiaoJin: '商人小金',
+  KuanggongShiTou: '矿工石头',
+  TanxianjiaAYuan: '探险家阿远',
+  NongfuMaiZi: '农夫麦子',
+  TiejiangLaoTie: '铁匠老铁',
+}
+
 const shortAddr = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 class WorldStore {
@@ -262,7 +273,7 @@ class WorldStore {
       const parsed = rawName ? decodeCString(rawName) : ''
       players.push({
         addr,
-        name: parsed || shortAddr(addr),
+        name: ZH_NAMES[parsed] || parsed || shortAddr(addr),
         x: dv.getInt32(0, false),
         y: dv.getInt32(4, false),
         z: dv.getInt32(8, false),
