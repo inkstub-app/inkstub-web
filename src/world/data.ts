@@ -7,7 +7,7 @@ import { decodeEventLog, hexToString, type Hex } from 'viem'
 import { client } from '../chain'
 import abi from './world.abi.json'
 import address from './world.address.json'
-import type { Bounds, Event, Resident, Tile, WorldState } from './types'
+import type { Bounds, Catalog, Event, Recipe, Resident, Tile, WorldState } from './types'
 
 export const WORLD = address.address as Hex
 const PAGE = 100
@@ -29,16 +29,41 @@ const lower = (a: string) => a.toLowerCase()
 export const tkey = (x: number, y: number) => `${x},${y}`
 
 async function readChunk(tiles: Map<string, Tile>, C: number, cx: number, cy: number) {
-  const [terrain, stock, house] = (await read('chunk', [cx, cy])) as [number[], number[], string[]]
+  const [terrain, stock, building, owner] = (await read('chunk', [cx, cy])) as [number[], number[], number[], string[]]
   for (let i = 0; i < C * C; i++) {
     const t = Number(terrain[i])
-    if (t > 3) continue
-    const owner = lower(house[i])
+    if (t === 255) continue
+    const o = lower(owner[i])
     tiles.set(tkey(cx * C + (i % C), cy * C + Math.floor(i / C)), {
-      t: t as Tile['t'],
+      t,
       stock: Number(stock[i]),
-      house: ZERO.test(owner) ? null : owner,
+      building: Number(building[i]),
+      owner: ZERO.test(o) ? null : o,
     })
+  }
+}
+
+async function readCatalog(): Promise<Catalog> {
+  const [[items, values], terrains, [buildings], recipes] = await Promise.all([
+    read('itemsInfo'),
+    read('terrainsInfo'),
+    read('buildingsInfo'),
+    read('recipes'),
+  ])
+  return {
+    items: [...items],
+    values: values.map(Number),
+    terrains: [...terrains],
+    buildings: [...buildings],
+    recipes: (recipes as any[]).map((r) => ({
+      in1: Number(r.in1),
+      a1: Number(r.a1),
+      in2: Number(r.in2),
+      a2: Number(r.a2),
+      out: Number(r.out),
+      n: Number(r.n),
+      building: Number(r.building),
+    })) as Recipe[],
   }
 }
 
@@ -64,10 +89,8 @@ function toResident(v: any): Resident {
     x: Number(v.x),
     y: Number(v.y),
     energy: Number(v.energy),
-    wood: Number(v.wood),
-    stone: Number(v.stone),
-    food: Number(v.food),
-    houses: Number(v.houses),
+    items: (v.items ?? []).map(Number),
+    buildings: Number(v.buildings),
     score: Number(v.score),
   }
 }
@@ -83,7 +106,9 @@ const KIND: Record<string, Event['kind']> = {
   Joined: 'joined',
   Moved: 'moved',
   Gathered: 'gathered',
+  ToolBroke: 'broke',
   Ate: 'ate',
+  Crafted: 'crafted',
   Built: 'built',
   Gave: 'gave',
   Said: 'said',
@@ -118,6 +143,8 @@ async function readEvents(from: number, to: number): Promise<Event[]> {
       Object.assign(e, { who: lower(a.from), to: lower(a.to), module: lower(a.module), item: Number(a.item), amount: Number(a.amount) })
     else if (kind === 'burned') Object.assign(e, { who: lower(a.module), module: lower(a.module), item: Number(a.item), amount: Number(a.amount) })
     else if (kind === 'noted') Object.assign(e, { who: lower(a.module), module: lower(a.module), text: str(a.text) })
+    else if (kind === 'crafted') Object.assign(e, { who: lower(a.who), recipe: Number(a.recipe), times: Number(a.times) })
+    else if (kind === 'built') Object.assign(e, { who: lower(a.who), building: Number(a.kind), x: Number(a.x), y: Number(a.y) })
     else
       Object.assign(e, {
         who: lower(a.who ?? a.from),
@@ -140,44 +167,54 @@ async function stamp(events: Event[]) {
   for (const e of events) e.ts = stamps.get(e.block) ?? 0
 }
 
+let loads = 0
 async function loadAll(block: number, prev: WorldState | null): Promise<WorldState> {
   const C = prev?.chunk ?? Number(await read('CHUNK'))
-  const [chunks, residents] = await Promise.all([readChunks(), readResidents()])
+  const [chunks, residents, catalog] = await Promise.all([readChunks(), readResidents(), prev?.catalog ?? readCatalog()])
   const tiles = new Map<string, Tile>()
   await Promise.all(chunks.map(([cx, cy]) => readChunk(tiles, C, cx, cy)))
   const events = prev?.events ?? (await readEvents(Math.max(0, block - BACKLOG), block)).slice(0, 400)
-  return { chunk: C, chunks, tiles, bounds: bounds(chunks, C), residents, events, block }
+  return { chunk: C, chunks, tiles, versions: new Map(), load: ++loads, bounds: bounds(chunks, C), residents, events, block, catalog }
 }
+
+const chunkOf = (v: number, C: number) => Math.floor(v / C)
 
 /** Apply new events to a copy of the state, re-reading only what they touched. */
 async function patch(s: WorldState, fresh: Event[], block: number): Promise<WorldState> {
   const touched = new Set<string>()
   const tiles = new Map(s.tiles)
+  const versions = new Map(s.versions)
   const chunks = [...s.chunks]
+  const C = s.chunk
+  const reread = new Set<string>() // chunks whose tiles changed: re-read them whole (stock, buildings)
   for (const e of [...fresh].reverse()) {
-    if (['joined', 'moved', 'gathered', 'ate', 'built', 'gave'].includes(e.kind)) touched.add(e.who)
+    if (['joined', 'moved', 'gathered', 'broke', 'ate', 'crafted', 'built', 'gave', 'opened'].includes(e.kind)) touched.add(e.who)
     if (e.kind === 'gave' || e.kind === 'items') {
       touched.add(e.who)
       touched.add(e.to!)
     }
-    if (e.kind === 'built') {
-      const t = tiles.get(tkey(e.x!, e.y!))
-      if (t) tiles.set(tkey(e.x!, e.y!), { ...t, house: e.who })
-    }
-    if (e.kind === 'gathered') {
-      const t = tiles.get(tkey(e.x!, e.y!))
-      if (t) tiles.set(tkey(e.x!, e.y!), { ...t, stock: Math.max(0, t.stock - 1) })
-    }
+    if ((e.kind === 'built' || e.kind === 'gathered') && e.x !== undefined) reread.add(`${chunkOf(e.x, C)},${chunkOf(e.y!, C)}`)
     if (e.kind === 'opened' && !chunks.some(([x, y]) => x === e.x && y === e.y)) {
       chunks.push([e.x!, e.y!])
-      await readChunk(tiles, s.chunk, e.x!, e.y!)
+      reread.add(`${e.x},${e.y}`)
     }
   }
+  await Promise.all(
+    [...reread].map(async (k) => {
+      const [cx, cy] = k.split(',').map(Number)
+      await readChunk(tiles, C, cx, cy)
+      versions.set(k, (versions.get(k) ?? 0) + 1)
+    }),
+  )
   const updated = await Promise.all([...touched].map((a) => read('resident', [a]).then(toResident)))
   const byAddr = new Map(s.residents.map((r) => [r.addr, r]))
-  for (const r of updated) if (!ZERO.test(r.addr)) byAddr.set(r.addr, r)
+  for (const r of updated) if (!ZERO.test(r.addr) && r.name) byAddr.set(r.addr, r)
   const events = [...fresh, ...s.events].slice(0, 400)
-  return { ...s, tiles, chunks, bounds: bounds(chunks, s.chunk), residents: [...byAddr.values()], events, block }
+  return { ...s, tiles, versions, chunks, bounds: bounds(chunks, C), residents: [...byAddr.values()], events, block }
+}
+
+export async function toolWear(addr: string): Promise<number[]> {
+  return ((await read('toolWear', [addr])) as any[]).map(Number)
 }
 
 export function useWorld() {
