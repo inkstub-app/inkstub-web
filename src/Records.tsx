@@ -357,6 +357,8 @@ function Card({ r, onVote, onErase, onFilter }: {
   const tag = closed ? STATUS[r.status] ?? r.status : label
   const source = ([['host', r.host], ['agent', r.agent], ['session', sessionLabel(r)]] as [Src, string | null][]).filter(([, v]) => v)
   const [txs, setTxs] = useState<Tx[] | 'loading' | string | null>(null)
+  const [expanded, setExpanded] = useState(false)
+  const hasMore = !!(r.body || r.refs?.length)
   const toggleTxs = () => {
     if (txs) return setTxs(null)
     setTxs('loading')
@@ -385,9 +387,12 @@ function Card({ r, onVote, onErase, onFilter }: {
           ))}
         </div>
       )}
-      <h3>{r.title}</h3>
-      {r.body && <p className="body">{r.body}</p>}
-      {r.refs?.length ? (
+      <h3 className={hasMore ? 'toggle' : undefined} onClick={hasMore ? () => setExpanded(!expanded) : undefined}>
+        {hasMore && <span className="caret">{expanded ? '▾' : '▸'}</span>}
+        {r.title}
+      </h3>
+      {expanded && r.body && <p className="body" onClick={() => setExpanded(false)}>{r.body}</p>}
+      {expanded && r.refs?.length ? (
         <div className="refs">{r.refs.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer">{u.replace(/^https?:\/\/(www\.)?/, '')}</a>)}</div>
       ) : null}
       <div className="votes">
