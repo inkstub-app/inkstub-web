@@ -10,7 +10,6 @@ export default defineConfig({
       input: {
         main: resolve(__dirname, 'index.html'),
         world: resolve(__dirname, 'world/index.html'),
-        world3d: resolve(__dirname, 'world3d/index.html'),
       },
     },
   },
