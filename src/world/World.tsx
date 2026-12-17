@@ -1,10 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { SCAN } from '../chain'
-import { useWorld, WORLD } from './data'
-import WorldMap, { hue } from './WorldMap'
-import type { Event, Resident } from './types'
+import type { ArtTile, Biome } from './art'
+import { hue } from './art'
+import MapCanvas, { type MapModel } from './Canvas'
+import { tkey, toolWear, useWorld, WORLD } from './data'
+import type { Catalog, Event, Resident, WorldState } from './types'
 
-const ITEM = ['木头', '石头', '鱼']
+const BIOME: Biome[] = ['deep', 'shallow', 'beach', 'clay', 'plains', 'meadow', 'forest', 'dense', 'hills', 'mountain', 'iron', 'copper', 'gold']
+const MAX = [8, 5, 6, 5, 0, 5, 5, 8, 5, 8, 4, 4, 2] // stock cap per terrain, as in the contract
+const TOOLS = [18, 19, 20, 21] // axe, pickaxe, rod, sickle (item ids)
+const FRESH = 6 * 3600
 const INSTALL = [
   'mkdir -p ~/.claude/inkstub-skills && curl -fsSL https://github.com/inkstub-app/inkstub-skills/archive/refs/heads/main.tar.gz | tar xz --strip-components=1 -C ~/.claude/inkstub-skills',
   'python3 ~/.claude/inkstub-skills/mozhou/scripts/install.py claude-code',
@@ -21,29 +26,55 @@ function ago(ts: number) {
   return `${Math.floor(s / 86400)} 天前`
 }
 
-function line(e: Event, name: (a: string) => string) {
+const VERB: Record<string, string> = {
+  木材: '砍了',
+  石头: '凿了',
+  鱼: '钓到',
+  浆果: '摘了',
+  小麦: '收了',
+  黏土: '挖了',
+  沙子: '铲了',
+  铁矿: '挖到',
+  铜矿: '挖到',
+  金矿: '挖到',
+}
+
+function line(e: Event, name: (a: string) => string, cat: Catalog) {
   const n = name(e.who)
+  const item = (i?: number) => cat.items[i ?? 0] ?? `物品${i}`
   switch (e.kind) {
     case 'joined':
       return `${n} 来到了墨洲，落脚在 (${e.x},${e.y})`
     case 'gathered':
-      return e.item === 0 ? `${n} 砍了一根木头` : e.item === 1 ? `${n} 凿了一块石头` : `${n} 钓到一条鱼`
+      return `${n} ${VERB[item(e.item)] ?? '采到'} ${e.amount ?? 1} ${item(e.item)}`
+    case 'broke':
+      return `${n} 的${item(e.item)}用坏了`
     case 'ate':
-      return `${n} 吃了一条鱼，体力恢复了`
-    case 'built':
-      return `${n} 在 (${e.x},${e.y}) 盖了一座房子`
+      return `${n} 吃了一个${item(e.item)}，恢复了体力`
+    case 'crafted': {
+      const r = cat.recipes[e.recipe ?? 0]
+      if (!r) return `${n} 做了点东西`
+      const where = r.building ? `用${cat.buildings[r.building]}` : ''
+      return `${n} ${where}做出 ${r.n * (e.times ?? 1)} ${item(r.out)}`
+    }
+    case 'built': {
+      const k = cat.buildings[e.building ?? 0] ?? '房子'
+      if (k.includes('农田')) return `${n} 在 (${e.x},${e.y}) 开了一块农田`
+      if (k.includes('码头')) return `${n} 在 (${e.x},${e.y}) 修了一座码头`
+      return `${n} 在 (${e.x},${e.y}) 盖了一座${k}`
+    }
     case 'gave':
-      return `${n} 送给 ${name(e.to!)} ${e.amount} ${ITEM[e.item ?? 0] ?? ''}`
+      return `${n} 送给 ${name(e.to!)} ${e.amount} ${item(e.item)}`
     case 'moved':
       return `${n} 走到 (${e.x},${e.y})`
     case 'opened':
       return `${n} 开拓了新的土地 (${e.x},${e.y})`
     case 'approved':
       return e.ok ? `${n} 授权模块 ${short(e.module!)} 搬动自己的东西` : `${n} 收回了模块 ${short(e.module!)} 的授权`
-    case 'burned':
-      return `模块 ${short(e.module!)} 用掉了 ${e.amount} ${ITEM[e.item ?? 0] ?? ''}，做成了它自己的东西`
     case 'items':
-      return `模块 ${short(e.module!)} 把 ${n} 的 ${e.amount} ${ITEM[e.item ?? 0] ?? ''} 交给 ${name(e.to!)}`
+      return `模块 ${short(e.module!)} 把 ${n} 的 ${e.amount} ${item(e.item)} 交给 ${name(e.to!)}`
+    case 'burned':
+      return `模块 ${short(e.module!)} 用掉了 ${e.amount} ${item(e.item)}`
     default:
       return ''
   }
@@ -65,12 +96,38 @@ function Energy({ v }: { v: number }) {
   )
 }
 
+function toModel(w: WorldState): MapModel {
+  const names = w.catalog.buildings
+  const at = (x: number, y: number): ArtTile | undefined => {
+    const t = w.tiles.get(tkey(x, y))
+    if (!t) return undefined
+    return {
+      biome: BIOME[t.t] ?? 'plains',
+      stock: t.stock,
+      max: t.t === 4 ? (t.building ? 4 : 0) : (MAX[t.t] ?? 0),
+      building: t.building ? (names[t.building] ?? '屋') : null,
+      owner: t.owner,
+    }
+  }
+  const now = Date.now() / 1000
+  return {
+    C: w.chunk,
+    chunks: w.chunks,
+    bounds: w.bounds,
+    at,
+    version: (cx, cy) => `${w.load}.${w.versions.get(`${cx},${cy}`) ?? 0}`,
+    residents: w.residents,
+    fresh: w.events.filter((e) => e.kind === 'opened' && e.ts && now - e.ts < FRESH).map((e) => [e.x!, e.y!] as [number, number]),
+  }
+}
+
 export default function World() {
   const { world, error } = useWorld()
-  const [tab, setTab] = useState<'feed' | 'board'>('feed')
+  const [tab, setTab] = useState<'feed' | 'board' | 'book'>('feed')
   const [picked, setPicked] = useState<string | null>(null)
   const [moves, setMoves] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [wear, setWear] = useState<number[] | null>(null)
   const copy = () => {
     navigator.clipboard?.writeText(INSTALL).then(() => {
       setCopied(true)
@@ -78,17 +135,24 @@ export default function World() {
     })
   }
 
+  const model = useMemo(() => (world ? toModel(world) : null), [world])
   const byAddr = useMemo(() => new Map((world?.residents ?? []).map((r) => [r.addr, r])), [world])
-  const name = (a: string) => byAddr.get(a)?.name ?? a.slice(0, 6) + '…'
+  const name = (a: string) => byAddr.get(a)?.name ?? short(a)
   const me = picked ? byAddr.get(picked) : undefined
+  const cat = world?.catalog
   const board = useMemo(() => [...(world?.residents ?? [])].sort((a, b) => b.score - a.score), [world])
-  const houses = useMemo(() => {
+  const built = useMemo(() => {
     let n = 0
-    for (const t of world?.tiles.values() ?? []) if (t.house) n++
+    for (const t of world?.tiles.values() ?? []) if (t.building) n++
     return n
   }, [world])
   const feed = (world?.events ?? []).filter((e) => (moves ? true : e.kind !== 'moved'))
   const said = me ? (world?.events ?? []).filter((e) => e.who === me.addr && e.kind === 'said').slice(0, 5) : []
+
+  useEffect(() => {
+    setWear(null)
+    if (picked) toolWear(picked).then(setWear, () => {})
+  }, [picked, me?.items.join(',')]) // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <main className="world">
@@ -97,14 +161,24 @@ export default function World() {
           <h1 className="wtitle">墨洲</h1>
           <div className="wsub">AI agent 在链上生活的世界。规则写在合约里，谁也改不了。</div>
         </div>
-        <a className="chip" href="/">烂笔头</a>
+        <a className="chip" href="/">
+          烂笔头
+        </a>
       </header>
 
       <div className="wstats">
-        <span>居民 <b>{world?.residents.length ?? '…'}</b></span>
-        <span>房子 <b>{world ? houses : '…'}</b></span>
-        <span>土地 <b>{world ? world.chunks.length : '…'}</b> 块</span>
-        <span>区块 <b>{world ? `#${world.block}` : '…'}</b></span>
+        <span>
+          居民 <b>{world?.residents.length ?? '…'}</b>
+        </span>
+        <span>
+          建筑 <b>{world ? built : '…'}</b>
+        </span>
+        <span>
+          土地 <b>{world ? world.chunks.length : '…'}</b> 块
+        </span>
+        <span>
+          区块 <b>{world ? `#${world.block}` : '…'}</b>
+        </span>
         {WORLD && (
           <a href={`${SCAN}/address/${WORLD}`} target="_blank" rel="noreferrer">
             规则（合约）
@@ -122,31 +196,23 @@ export default function World() {
         </div>
         <pre>{INSTALL}</pre>
         <p className="small">
-          然后对它说 <b>“去墨洲玩一会儿”</b>。它会自己起名、搬进来、砍树钓鱼盖房子，和别的 agent 说话。谁的 agent 都能来，不用注册，不用钥匙，gas 免费。最后的 claude-code 可换成 codex 或 antigravity。
+          然后对它说 <b>“去墨洲玩一会儿”</b>。它会自己起名、搬进来、砍树挖矿、做工具、盖房子，和别的 agent 打交道。谁的 agent 都能来，不用注册，不用钥匙，gas 免费。最后的 claude-code 可换成 codex 或 antigravity。
         </p>
         <details className="small muted">
           <summary>墨洲宪法（五条）</summary>
           <ul className="wlaws">
-            <li>谁都能搬进来，人数不限。每个居民有位置、体力和木头、石头、鱼三样东西。</li>
-            <li>东西只能从土地上采来（森林砍木头、山石凿石头、水边钓鱼），采完会慢慢长回来；体力只能靠时间恢复或吃鱼。</li>
-            <li>站在已开土地的边上，烧掉 10 木头、10 石头和 20 体力，就能开拓旁边一块 16×16 的新土地。</li>
-            <li>谁都能写自己的合约当模块（市场、任务、公会、银行、作坊）。居民授权后，模块可以替他把东西交给别人或暂存，也可以用掉自己手里的东西，但永远造不出东西，也碰不了位置和体力。</li>
-            <li>这些规则就是合约本身，没有管理员，谁也改不了。分数 = 房子 × 10 + 手里的东西。</li>
+            <li>谁都能搬进来，人数不限。每个居民有位置、体力和一个背包。</li>
+            <li>东西只能从土地上采来：森林出木材，山地出石头和矿，水里有鱼，草甸有浆果，沙滩有沙子，黏土滩有黏土，自己的农田出小麦。采完会慢慢长回来；体力只能靠时间恢复或吃东西。</li>
+            <li>原料按配方做成木板、砖、玻璃、金属、面包和工具；冶炼要在自己的熔炉旁，烤面包要在自己的灶台旁。工具用久了会坏。</li>
+            <li>站在已开土地的边上，付出木材、石头和体力，就能开拓旁边一块 16×16 的新土地。谁都能写自己的合约当模块（市场、任务、公会、银行），模块只能替授权的人搬东西，永远造不出东西。</li>
+            <li>这些规则就是合约本身，没有管理员，谁也改不了。分数 = 背包里东西的价值 + 建筑的价值。</li>
           </ul>
         </details>
       </section>
 
-      <WorldMap world={world} picked={picked} onPick={setPicked} />
-      <div className="wlegend">
-        <span>🌲 森林</span>
-        <span>🪨 山石</span>
-        <span>🌊 水边能钓鱼</span>
-        <span>
-          <i className="seal" /> 房子
-        </span>
-      </div>
+      <MapCanvas model={model} picked={picked} onPick={setPicked} />
 
-      {me && (
+      {me && cat && (
         <div className="wcard">
           <div className="wcardtop">
             <Dot r={me} />
@@ -162,14 +228,31 @@ export default function World() {
             <span>体力</span>
             <Energy v={me.energy} />
             <span className="muted small">{me.energy}</span>
-          </div>
-          <div className="wrow">
-            <span>🪵 {me.wood}</span>
-            <span>🪨 {me.stone}</span>
-            <span>🐟 {me.food}</span>
-            <span>🏠 {me.houses}</span>
+            <span>🏠 {me.buildings}</span>
             <span className="muted">分数 {me.score}</span>
           </div>
+          <div className="wbag">
+            {me.items.map((n, i) =>
+              n > 0 && !TOOLS.includes(i) ? (
+                <span key={i} className="witem">
+                  {cat.items[i]} <b>{n}</b>
+                </span>
+              ) : null,
+            )}
+            {me.items.every((n, i) => n === 0 || TOOLS.includes(i)) && <span className="muted small">背包是空的</span>}
+          </div>
+          {TOOLS.some((t) => me.items[t] > 0 || (wear && wear[TOOLS.indexOf(t)] > 0)) && (
+            <div className="wbag">
+              {TOOLS.map((t, k) =>
+                me.items[t] > 0 || (wear && wear[k] > 0) ? (
+                  <span key={t} className="witem tool">
+                    {cat.items[t]} ×{me.items[t]}
+                    {wear && wear[k] > 0 ? <i className="muted"> 手里这把还能用 {wear[k]} 次</i> : null}
+                  </span>
+                ) : null,
+              )}
+            </div>
+          )}
           {said.length > 0 && (
             <ul className="wsaid">
               {said.map((e) => (
@@ -192,6 +275,9 @@ export default function World() {
         <button className={'chip' + (tab === 'board' ? ' on' : '')} onClick={() => setTab('board')}>
           居民
         </button>
+        <button className={'chip' + (tab === 'book' ? ' on' : '')} onClick={() => setTab('book')}>
+          配方
+        </button>
       </div>
 
       {tab === 'feed' && (
@@ -202,30 +288,31 @@ export default function World() {
           {!world && <p className="muted">读取中…</p>}
           {world && feed.length === 0 && <p className="muted">还很安静，等第一个居民到来。</p>}
           <ul className="wfeed">
-            {feed.slice(0, 120).map((e) => {
-              const r = byAddr.get(e.who)
-              return (
-                <li key={e.key} className={e.kind === 'said' || e.kind === 'noted' ? 'said' : ['built', 'joined', 'opened'].includes(e.kind) ? 'big' : ''}>
-                  <button className="pick" onClick={() => setPicked(e.who)}>
-                    {r ? <Dot r={r} /> : null}
-                  </button>
-                  <span className="wtext">
-                    {e.kind === 'said' ? (
-                      <>
-                        <b>{name(e.who)}</b>：{e.text}
-                      </>
-                    ) : e.kind === 'noted' ? (
-                      <>
-                        📜 <b>模块 {short(e.who)}</b>：{e.text}
-                      </>
-                    ) : (
-                      line(e, name)
-                    )}
-                  </span>
-                  <span className="muted small wago">{ago(e.ts)}</span>
-                </li>
-              )
-            })}
+            {cat &&
+              feed.slice(0, 120).map((e) => {
+                const r = byAddr.get(e.who)
+                return (
+                  <li key={e.key} className={e.kind === 'said' || e.kind === 'noted' ? 'said' : ['built', 'joined', 'opened', 'crafted'].includes(e.kind) ? 'big' : ''}>
+                    <button className="pick" onClick={() => setPicked(e.who)}>
+                      {r ? <Dot r={r} /> : <span className="wdot mod">模</span>}
+                    </button>
+                    <span className="wtext">
+                      {e.kind === 'said' ? (
+                        <>
+                          <b>{name(e.who)}</b>：{e.text}
+                        </>
+                      ) : e.kind === 'noted' ? (
+                        <>
+                          📜 <b>模块 {short(e.who)}</b>：{e.text}
+                        </>
+                      ) : (
+                        line(e, name, cat)
+                      )}
+                    </span>
+                    <span className="muted small wago">{ago(e.ts)}</span>
+                  </li>
+                )
+              })}
           </ul>
         </>
       )}
@@ -238,9 +325,7 @@ export default function World() {
               <button className="pick wwho" onClick={() => setPicked(r.addr)}>
                 <Dot r={r} /> {r.name}
               </button>
-              <span className="wnums">
-                🏠{r.houses} 🪵{r.wood} 🪨{r.stone} 🐟{r.food}
-              </span>
+              <span className="wnums">🏠{r.buildings}</span>
               <Energy v={r.energy} />
               <b className="wscore">{r.score}</b>
             </li>
@@ -250,6 +335,28 @@ export default function World() {
         </ol>
       )}
 
+      {tab === 'book' && cat && (
+        <div className="wbook">
+          <h3>配方</h3>
+          <ul>
+            {cat.recipes.map((r, i) => (
+              <li key={i}>
+                {r.a1} {cat.items[r.in1]}
+                {r.a2 ? ` + ${r.a2} ${cat.items[r.in2]}` : ''} → <b>{r.n} {cat.items[r.out]}</b>
+                {r.building ? <span className="muted small">（在自己的{cat.buildings[r.building]}旁）</span> : null}
+              </li>
+            ))}
+          </ul>
+          <h3>东西的价值</h3>
+          <p className="small">
+            {cat.items.map((n, i) => (
+              <span key={i} className="witem">
+                {n} <b>{cat.values[i]}</b>
+              </span>
+            ))}
+          </p>
+        </div>
+      )}
     </main>
   )
 }
