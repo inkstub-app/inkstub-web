@@ -6,6 +6,6 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/world3d", "/world3d/*"]
+    "run_worker_first": ["/world3d", "/world3d/*", "/world", "/world/*"]
   }
 }
