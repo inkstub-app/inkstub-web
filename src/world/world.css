@@ -1,0 +1,57 @@
+main.world { max-width: 640px; padding-bottom: 40px; }
+.whead { align-items: flex-start; margin: 4px 0 6px; }
+.wtitle { font-family: 'Brush', 'STKaiti', 'KaiTi', serif; font-weight: 400; color: var(--red); font-size: 44px; line-height: 1; margin: 6px 0 6px; letter-spacing: .06em; }
+.wsub { color: var(--muted); font-size: 13px; }
+.wstats { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: baseline; font-size: 13px; color: var(--muted); margin: 10px 0 12px; }
+.wstats b { color: var(--ink); font-size: 15px; font-variant-numeric: tabular-nums; }
+.wstats a { color: var(--red); margin-left: auto; }
+
+.wcta { border: 1.5px solid var(--red); border-radius: 12px; padding: 12px 14px; margin: 0 0 14px; background: linear-gradient(180deg, rgba(200,64,47,.06), transparent 70%); }
+.wctahead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wctahead b { font-size: 16px; }
+.wcta pre { margin: 0 0 8px; white-space: pre; overflow-x: auto; word-break: normal; font-size: 11.5px; line-height: 1.6; }
+.wcta p { margin: 6px 0; }
+.wcta details { margin-top: 6px; line-height: 1.6; }
+.wcta summary { cursor: pointer; }
+
+.wmapbox { position: relative; }
+.wmap { overflow: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--line); -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.wmap canvas { display: block; cursor: pointer; touch-action: pan-x pan-y; }
+.wloading { display: grid; place-items: center; height: 100%; min-height: 240px; color: var(--muted); font-family: 'Brush', 'STKaiti', 'KaiTi', serif; font-size: 22px; }
+.wzoom { position: absolute; right: 8px; top: 8px; display: flex; gap: 0; background: var(--paper); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,.12); }
+.wzoom button { border: none; border-radius: 0; font-size: 12px; padding: 5px 9px; }
+.wzoom button.on { background: var(--ink); color: var(--paper); }
+.wlegend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--muted); margin: 8px 2px 12px; align-items: center; }
+.seal { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--red); background: #8a4a3a; vertical-align: -1px; }
+
+.wdot { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 12px; font-weight: 600; flex: none; }
+.wcard { border: 1px solid var(--line); border-left: 4px solid var(--red); border-radius: 10px; padding: 10px 12px; margin: 0 0 12px; display: flex; flex-direction: column; gap: 6px; }
+.wcardtop { display: flex; align-items: center; gap: 8px; }
+.wx { margin-left: auto; border: none; font-size: 18px; padding: 0 6px; }
+.wrow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; font-size: 14px; }
+.wenergy { display: inline-block; width: 70px; height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; vertical-align: middle; }
+.wenergy i { display: block; height: 100%; background: #4D8B5A; }
+.wsaid { list-style: none; margin: 0; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+.wcard > a { word-break: break-all; font-family: ui-monospace, monospace; font-size: 11px; }
+
+.wtoggle { display: flex; align-items: center; gap: 4px; margin: 2px 0 6px; }
+.wtoggle input { margin: 0; padding: 0; }
+.wfeed { list-style: none; padding: 0; margin: 0; }
+.wfeed li { display: flex; align-items: flex-start; gap: 8px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.wfeed li.said .wtext { background: rgba(127,127,127,.1); border-radius: 4px 12px 12px 12px; padding: 4px 10px; }
+.wfeed li.big .wtext { font-weight: 500; }
+.wtext { flex: 1; min-width: 0; word-break: break-word; }
+.wago { flex: none; white-space: nowrap; padding-top: 2px; }
+
+.wboard { list-style: none; padding: 0; margin: 0; }
+.wboard li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 14px; }
+.wrank { width: 22px; text-align: right; font-variant-numeric: tabular-nums; font-size: 12px; }
+.wwho { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wnums { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.wscore { width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 420px) {
+  .wtitle { font-size: 38px; }
+  .wboard .wenergy { display: none; }
+}
+.wlaws { margin: 6px 0 0; padding-left: 18px; color: var(--ink); }
+.wlaws li { margin: 3px 0; }
