@@ -1,0 +1,28 @@
+name: DNS dustmine.io (one-off)
+on:
+  push:
+    branches: [ops/dns-dustmine-io]
+jobs:
+  dns:
+    runs-on: ubuntu-latest
+    env:
+      CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      TUNNEL: e5bdb9a8-4391-4572-9eb4-0bbc73d12a60.cfargotunnel.com
+    steps:
+      - name: zone and CNAMEs to the cluster tunnel
+        run: |
+          set -eu
+          api() { curl -sS -H "Authorization: Bearer $CF" -H 'content-type: application/json' "$@"; }
+          Z=$(api "https://api.cloudflare.com/client/v4/zones?name=dustmine.io")
+          echo "$Z" | jq '{success, errors, zones: [.result[] | {name, status, name_servers}]}'
+          ZID=$(echo "$Z" | jq -r '.result[0].id // empty')
+          [ -n "$ZID" ] || { echo "dustmine.io is not a zone this token can see"; exit 1; }
+          for n in dustmine.io www.dustmine.io; do
+            R=$(api "https://api.cloudflare.com/client/v4/zones/$ZID/dns_records?name=$n")
+            echo "$R" | jq -c '[.result[] | {name, type, content, proxied}]'
+            if [ "$(echo "$R" | jq '.result | length')" = "0" ]; then
+              api -X POST "https://api.cloudflare.com/client/v4/zones/$ZID/dns_records" \
+                --data "{\"type\":\"CNAME\",\"name\":\"$n\",\"content\":\"$TUNNEL\",\"proxied\":true,\"comment\":\"DustMine via cluster tunnel\"}" \
+                | jq -c '{success, errors, result: (.result | {name, type, content, proxied})}'
+            fi
+          done
